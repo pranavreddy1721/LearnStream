@@ -1,0 +1,89 @@
+# LearnStream Deployment Guide (Staging & Production Architecture)
+
+This guide covers deploying LearnStream with:
+- **Frontend:** Vercel (or Cloudflare Pages) from `client/`
+- **Backend & Socket.IO:** Render (Node.js Web Service) from `server/`
+- **Database:** MongoDB Atlas (`mongodb+srv://...`)
+- **Email Delivery:** Gmail SMTP (or another production SMTP provider)
+- **Payments:** Razorpay **Test Mode** (`rzp_test_*`)
+
+---
+
+## 1. Backend Deployment (Render / Node.js Host)
+
+1. **Service Root Directory:** `server`
+2. **Build Command:** `npm install`
+3. **Start Command:** `npm start`
+4. **Health Check Path:** `/api/v1/health` (returns HTTP `200` when MongoDB is connected, `503` if degraded)
+
+### Required Backend Environment Variables
+
+| Variable | Description | Example / Notes |
+| --- | --- | --- |
+| `NODE_ENV` | Runtime mode | `production` |
+| `PORT` | HTTP listening port | Provided by host (`10000` on Render) |
+| `MONGO_URI` | MongoDB Atlas SRV connection string | `mongodb+srv://...` |
+| `CLIENT_URL` | Primary deployed frontend origin (`https://` in production) | `https://learnstream.vercel.app` |
+| `CORS_ORIGINS` | Optional comma-separated extra allowed origins | `https://staging.learnstream.vercel.app` |
+| `TRUST_PROXY` | Reverse proxy hops (`1` behind Render/Cloudflare, `0` locally) | `1` (auto-defaults to `1` in `production`) |
+| `COOKIE_SAME_SITE` | Auth cookie policy (`none` required for cross-domain HTTPS Vercel -> Render) | `none` (auto-defaults to `none` when `NODE_ENV=production` & `https://` `CLIENT_URL`) |
+| `JWT_ACCESS_SECRET` | Random secret (`>= 32` chars, distinct from refresh secret) | Set securely in Render dashboard |
+| `JWT_REFRESH_SECRET` | Random secret (`>= 32` chars, distinct from access secret) | Set securely in Render dashboard |
+| `JWT_ACCESS_EXPIRES_IN` | Access token lifetime | `15m` |
+| `JWT_REFRESH_EXPIRES_IN` | Refresh token lifetime | `7d` |
+| `BCRYPT_SALT_ROUNDS` | Password hash cost (`10`–`14`) | `12` |
+| `MAIL_TRANSPORT` | Must be `smtp` when `NODE_ENV=production` | `smtp` |
+| `SMTP_HOST` | SMTP server host | `smtp.gmail.com` |
+| `SMTP_PORT` | SMTP port (`587` STARTTLS or `465` TLS) | `587` |
+| `SMTP_SECURE` | `true` for port `465`, `false` for `587` | `false` |
+| `SMTP_USER` | SMTP account email | Set in Render dashboard |
+| `SMTP_PASS` | 16-char Gmail App Password or SMTP secret | Set in Render dashboard |
+| `SMTP_FROM` | Sender display name and address | `LearnStream <no-reply@yourdomain.com>` |
+| `RAZORPAY_KEY_ID` | Razorpay **Test Mode** Key ID (`rzp_test_*` enforced by validator) | `rzp_test_...` |
+| `RAZORPAY_KEY_SECRET` | Razorpay Test Mode secret | Set in Render dashboard |
+| `RAZORPAY_WEBHOOK_SECRET` | Webhook secret from Razorpay Dashboard -> Webhooks | Set in Render dashboard |
+| `MEDIA_STORAGE_PROVIDER` | `"local"` (`server/assets/` fallback) or `"s3"` | `local` |
+| `S3_BUCKET` / `S3_REGION` | Required only when `MEDIA_STORAGE_PROVIDER=s3` | `learnstream-media` / `ap-south-1` |
+| `S3_ENDPOINT` / `S3_KEY_PREFIX` | Optional custom S3/R2 endpoint and key prefix | Optional |
+| `TRANSLATION_PROVIDER` | `"none"` or `"libretranslate"` | `none` (or `libretranslate` with HTTPS URL) |
+| `TRANSLATION_API_URL` | Required only when `TRANSLATION_PROVIDER=libretranslate` | `https://your-libretranslate-host/translate` |
+| `TRANSLATION_API_KEY` | Optional API key for LibreTranslate | Optional |
+
+---
+
+## 2. Frontend Deployment (Vercel / Cloudflare Pages)
+
+1. **Framework Preset:** Vite
+2. **Root Directory:** `client`
+3. **Build Command:** `npm run build`
+4. **Output Directory:** `dist`
+5. **SPA Routing:** Included in `client/vercel.json` (rewrites routes cleanly to `/index.html` and adds `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` headers).
+
+### Required Frontend Environment Variables
+
+| Variable | Description | Example |
+| --- | --- | --- |
+| `VITE_API_BASE_URL` | Full backend API base URL | `https://learnstream-api.onrender.com/api/v1` |
+| `VITE_WEBRTC_ICE_SERVERS` | Optional JSON array of STUN/TURN servers (recommended for cross-network WebRTC meetings) | `[{"urls":"stun:stun.l.google.com:19302"},{"urls":"turn:...","username":"...","credential":"..."}]` |
+
+---
+
+## 3. Razorpay Webhook Setup (Test Mode)
+
+1. In Razorpay Dashboard (**Test Mode**), open **Account & Settings -> Webhooks -> Add New Webhook**.
+2. Set Webhook URL to: `https://<your-render-backend>/api/v1/subscriptions/webhook`
+3. Generate and store the Webhook Secret in `RAZORPAY_WEBHOOK_SECRET` on your backend host.
+4. Enable events:
+   - `payment.captured`
+   - `order.paid`
+   - `payment.failed`
+5. The backend verifies `x-razorpay-signature` against raw request bytes using HMAC-SHA256 (`timingSafeEqual`), validates order amounts and uniqueness, ignores late `payment.failed` events for already-paid orders, and deduplicates `x-razorpay-event-id`.
+
+---
+
+## 4. Known Operational Notes Before Full Production Launch
+
+- **Sample Media Storage:** Demo lessons stream and download from `server/assets/` (`videos/` and `subtitles/`) via `server/src/services/storage.service.js`. Ephemeral cloud filesystems (such as Render free tier) do not persist runtime uploads and are only suitable for bundled read-only demo assets; see [Media & WebRTC Scaling Architecture](MEDIA_AND_WEBRTC_ARCHITECTURE.md) for S3/R2 signed-URL setup, TURN configuration, and Redis horizontal scaling.
+- **Socket.IO Scaling:** Active meeting participant state is stored per server process (`rooms` Map). Multi-instance horizontal scaling requires a single sticky-session node or Redis Socket.IO adapter + Redis room store.
+- **WebRTC TURN Relay:** Default config uses public Google STUN servers (`stun.l.google.com`), which fail behind symmetric NATs or strict corporate firewalls unless a paid/managed TURN server is configured in `VITE_WEBRTC_ICE_SERVERS`.
+- **In-Memory Rate Limiters:** `express-rate-limit` uses default memory store per instance; switch to a shared Redis store if running multiple API replicas.

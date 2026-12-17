@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LearnStream — Modern Engineering &amp; Video Learning</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var pref = window.localStorage.getItem("learnstream_theme_preference");
+          var active = pref === "light" || pref === "dark" ? pref : null;
+          if (!active) {
+            var hour = Number(
+              new Intl.DateTimeFormat("en-US", {
+                timeZone: "Asia/Kolkata",
+                hour: "numeric",
+                hour12: false,
+              }).format(new Date())
+            ) % 24;
+            active = hour >= 5 && hour < 12 ? "light" : "dark";
+          }
+          document.documentElement.dataset.theme = active;
+          document.documentElement.classList.toggle("dark", active === "dark");
+          document.documentElement.style.colorScheme = active;
+        } catch (e) {
+          document.documentElement.dataset.theme = "dark";
+          document.documentElement.classList.add("dark");
+        }
+      })();
+    </script>
+  </head>
+  <body class="bg-slate-50 font-sans text-slate-900 antialiased dark:bg-[#090d16] dark:text-slate-100">
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

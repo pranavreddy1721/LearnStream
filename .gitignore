@@ -1,0 +1,46 @@
+# Dependencies
+node_modules/
+
+# Environment variables (ignore all .env files everywhere, keep templates)
+.env
+.env.*
+!.env.example
+
+# Build & Vite cache outputs
+dist/
+build/
+client/dist/
+server/dist/
+.vite/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Coverage reports
+coverage/
+.nyc_output/
+
+# Local databases
+*.sqlite
+*.sqlite3
+*.db
+data/db/
+
+# Uploaded private media & temporary files
+uploads/
+server/uploads/
+tmp/
+*.tmp
+
+# Editor & OS files
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db

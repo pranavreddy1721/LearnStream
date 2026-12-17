@@ -1,0 +1,10 @@
+WEBVTT
+
+00:00:00.500 --> 00:00:05.000
+Bienvenido a esta leccion de muestra de LearnStream.
+
+00:00:05.000 --> 00:00:10.000
+Este video se transmite mediante solicitudes de rango HTTP 206 en Express.
+
+00:00:10.000 --> 00:00:16.000
+Prueba buscar en la linea de tiempo o reanudar la reproduccion.

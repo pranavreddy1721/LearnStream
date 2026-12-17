@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" fill="none">
+  <defs>
+    <linearGradient id="mongoBg" x1="0" y1="0" x2="640" y2="360" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#064e3b" />
+      <stop offset="55%" stop-color="#0f172a" />
+      <stop offset="100%" stop-color="#090d16" />
+    </linearGradient>
+    <pattern id="mongoGrid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" stroke="#10b981" stroke-opacity="0.1" stroke-width="1" />
+    </pattern>
+  </defs>
+  <rect width="640" height="360" fill="url(#mongoBg)" />
+  <rect width="640" height="360" fill="url(#mongoGrid)" />
+  <circle cx="515" cy="175" r="135" fill="#10b981" fill-opacity="0.12" />
+  <rect x="44" y="44" width="112" height="26" rx="13" fill="#10b981" fill-opacity="0.22" stroke="#34d399" stroke-opacity="0.45" />
+  <text x="100" y="61" text-anchor="middle" fill="#a7f3d0" font-family="Inter, system-ui, sans-serif" font-size="11" font-weight="600" letter-spacing="0.06em">DATABASES</text>
+  <text x="44" y="138" fill="#ffffff" font-family="Inter, system-ui, sans-serif" font-size="29" font-weight="700">MongoDB Schema</text>
+  <text x="44" y="176" fill="#6ee7b7" font-family="Inter, system-ui, sans-serif" font-size="24" font-weight="600">Modeling &amp; Indexing</text>
+  <text x="44" y="214" fill="#94a3b8" font-family="Inter, system-ui, sans-serif" font-size="14" font-weight="400">Compound Indexes, Query Plans &amp; Schema Design</text>
+  <g transform="translate(402 82)">
+    <rect x="0" y="0" width="194" height="170" rx="12" fill="#0f172a" fill-opacity="0.92" stroke="#334155" />
+    <rect x="16" y="18" width="110" height="12" rx="4" fill="#34d399" fill-opacity="0.8" />
+    <rect x="16" y="44" width="162" height="28" rx="6" fill="#1e293b" stroke="#334155" />
+    <text x="26" y="62" fill="#e2e8f0" font-family="monospace" font-size="11">idx_userId_dayKey</text>
+    <rect x="16" y="82" width="162" height="28" rx="6" fill="#1e293b" stroke="#334155" />
+    <text x="26" y="100" fill="#a7f3d0" font-family="monospace" font-size="11">IXSCAN · 0.4ms</text>
+    <rect x="16" y="120" width="162" height="28" rx="6" fill="#1e293b" stroke="#334155" />
+    <text x="26" y="138" fill="#94a3b8" font-family="monospace" font-size="11">unique: true</text>
+  </g>
+  <rect x="44" y="278" width="106" height="28" rx="6" fill="#0f172a" stroke="#334155" />
+  <text x="97" y="296" text-anchor="middle" fill="#cbd5e1" font-family="Inter, system-ui, sans-serif" font-size="11" font-weight="500">Aggregation</text>
+  <rect x="160" y="278" width="96" height="28" rx="6" fill="#0f172a" stroke="#334155" />
+  <text x="208" y="296" text-anchor="middle" fill="#cbd5e1" font-family="Inter, system-ui, sans-serif" font-size="11" font-weight="500">B-Tree Index</text>
+</svg>

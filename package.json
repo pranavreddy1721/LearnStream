@@ -1,0 +1,14 @@
+{
+  "name": "learnstream",
+  "version": "0.1.0",
+  "private": true,
+  "description": "LearnStream - Subscription-based video learning platform (MERN stack)",
+  "scripts": {
+    "dev:client": "npm --prefix client run dev",
+    "dev:server": "npm --prefix server run dev",
+    "build:client": "npm --prefix client run build",
+    "lint:client": "npm --prefix client run lint",
+    "lint:server": "npm --prefix server run lint",
+    "start:server": "npm --prefix server start"
+  }
+}

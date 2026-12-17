@@ -1,0 +1,188 @@
+import assert from "node:assert/strict";
+import net from "node:net";
+import { describe, it } from "node:test";
+
+process.env.NODE_ENV = "test";
+process.env.MONGO_URI = "mongodb://127.0.0.1:27017/learnstream_test_unit";
+process.env.JWT_ACCESS_SECRET = "test_access_secret_at_least_32_characters_long_1";
+process.env.JWT_REFRESH_SECRET = "test_refresh_secret_at_least_32_characters_long_2";
+process.env.MAIL_TRANSPORT = "json";
+
+const { createMailService } = await import("../../src/services/mail.service.js");
+
+function startLocalSmtpHarness({ rejectRecipient = false, rejectAuth = false } = {}) {
+  const receivedMessages = [];
+
+  const server = net.createServer((socket) => {
+    let buffer = "";
+    let inData = false;
+    let currentData = "";
+
+    socket.write("220 localhost ESMTP LearnStream-Test\r\n");
+
+    socket.on("data", (chunk) => {
+      buffer += chunk.toString("utf8");
+
+      while (buffer.includes("\r\n")) {
+        const idx = buffer.indexOf("\r\n");
+        const line = buffer.slice(0, idx);
+        buffer = buffer.slice(idx + 2);
+
+        if (inData) {
+          if (line === ".") {
+            inData = false;
+            receivedMessages.push(currentData);
+            currentData = "";
+            socket.write("250 2.0.0 OK queued\r\n");
+          } else {
+            currentData += `${line}\n`;
+          }
+          continue;
+        }
+
+        const upper = line.toUpperCase();
+        if (upper.startsWith("EHLO") || upper.startsWith("HELO")) {
+          socket.write("250-localhost\r\n250 AUTH PLAIN LOGIN\r\n");
+        } else if (upper.startsWith("AUTH PLAIN")) {
+          socket.write(rejectAuth ? "535 5.7.8 Authentication failed\r\n" : "235 2.7.0 Accepted\r\n");
+        } else if (upper.startsWith("MAIL FROM")) {
+          socket.write("250 2.1.0 OK\r\n");
+        } else if (upper.startsWith("RCPT TO")) {
+          socket.write(
+            rejectRecipient ? "550 5.1.1 User unknown\r\n" : "250 2.1.5 OK\r\n"
+          );
+        } else if (upper === "DATA") {
+          inData = true;
+          socket.write("354 End data with <CR><LF>.<CR><LF>\r\n");
+        } else if (upper === "QUIT") {
+          socket.write("221 2.0.0 Bye\r\n");
+          socket.end();
+        } else {
+          socket.write("250 OK\r\n");
+        }
+      }
+    });
+  });
+
+  return {
+    receivedMessages,
+    async listen() {
+      await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+      return server.address().port;
+    },
+    async close() {
+      await new Promise((resolve) => server.close(resolve));
+    },
+  };
+}
+
+describe("Mail service SMTP delivery & error handling", () => {
+  it("delivers OTP email over Nodemailer SMTP transport without exposing credentials", async () => {
+    const harness = startLocalSmtpHarness();
+    const port = await harness.listen();
+
+    try {
+      const mailService = createMailService(null, {
+        nodeEnv: "production",
+        mailTransport: "smtp",
+        tlsRejectUnauthorized: false,
+        smtp: {
+          host: "127.0.0.1",
+          port,
+          secure: false,
+          user: "test@learnstream.local",
+          pass: "super_secret_smtp_pass",
+          from: "LearnStream <no-reply@learnstream.local>",
+        },
+      });
+
+      await mailService.verifyConnection();
+      const info = await mailService.sendVerificationOtpEmail({
+        to: "student@example.com",
+        name: "Student",
+        otp: "482910",
+        expiresMinutes: 10,
+      });
+
+      assert.ok(info.accepted.includes("student@example.com"));
+      assert.equal(harness.receivedMessages.length, 1);
+      assert.match(harness.receivedMessages[0], /482910/);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  it("rejects with 503 when SMTP refuses authentication or rejects recipient", async () => {
+    const authHarness = startLocalSmtpHarness({ rejectAuth: true });
+    const authPort = await authHarness.listen();
+
+    const originalConsoleError = console.error;
+    const loggedErrors = [];
+    console.error = (...args) => loggedErrors.push(args.join(" "));
+
+    try {
+      const badAuthMail = createMailService(null, {
+        nodeEnv: "production",
+        mailTransport: "smtp",
+        tlsRejectUnauthorized: false,
+        smtp: {
+          host: "127.0.0.1",
+          port: authPort,
+          secure: false,
+          user: "user@example.com",
+          pass: "secret_should_not_log",
+          from: "LearnStream <no-reply@learnstream.local>",
+        },
+      });
+
+      await assert.rejects(
+        () =>
+          badAuthMail.sendVerificationOtpEmail({
+            to: "student@example.com",
+            name: "Student",
+            otp: "999111",
+            expiresMinutes: 10,
+          }),
+        /Unable to deliver email right now/
+      );
+
+      const logOutput = loggedErrors.join("\n");
+      assert.equal(logOutput.includes("secret_should_not_log"), false);
+      assert.equal(logOutput.includes("999111"), false);
+    } finally {
+      console.error = originalConsoleError;
+      await authHarness.close();
+    }
+
+    const rcptHarness = startLocalSmtpHarness({ rejectRecipient: true });
+    const rcptPort = await rcptHarness.listen();
+    try {
+      const badRcptMail = createMailService(null, {
+        nodeEnv: "production",
+        mailTransport: "smtp",
+        tlsRejectUnauthorized: false,
+        smtp: {
+          host: "127.0.0.1",
+          port: rcptPort,
+          secure: false,
+          user: "user@example.com",
+          pass: "secret_pass",
+          from: "LearnStream <no-reply@learnstream.local>",
+        },
+      });
+
+      await assert.rejects(
+        () =>
+          badRcptMail.sendVerificationOtpEmail({
+            to: "unknown@example.com",
+            name: "Unknown",
+            otp: "123456",
+            expiresMinutes: 10,
+          }),
+        /Unable to deliver email right now/
+      );
+    } finally {
+      await rcptHarness.close();
+    }
+  });
+});
