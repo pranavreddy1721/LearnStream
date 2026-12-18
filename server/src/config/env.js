@@ -42,6 +42,14 @@ function resolveCookieSameSite(nodeEnv, clientUrl, rawSameSite) {
   return "lax";
 }
 
+function isValidSenderAddress(value) {
+  const trimmed = String(value || "").trim();
+  if (!trimmed) return false;
+  const bracketMatch = /^.+<\s*([^<>\s@]+@[^<>\s@]+\.[^<>\s@]+)\s*>$/.exec(trimmed);
+  if (bracketMatch) return true;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed);
+}
+
 const envSchema = z.object({
   NODE_ENV: z.preprocess(
     emptyToUndefined,
@@ -93,7 +101,7 @@ const envSchema = z.object({
   ),
   MAIL_TRANSPORT: z.preprocess(
     emptyToUndefined,
-    z.enum(["smtp", "json"]).default("json")
+    z.enum(["smtp", "resend", "json"]).default("json")
   ),
   SMTP_HOST: z.preprocess(emptyToUndefined, z.string().trim().optional()),
   SMTP_PORT: z.preprocess(
@@ -110,6 +118,8 @@ const envSchema = z.object({
     emptyToUndefined,
     z.string().trim().default("LearnStream <no-reply@learnstream.local>")
   ),
+  RESEND_API_KEY: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+  RESEND_FROM_EMAIL: z.preprocess(emptyToUndefined, z.string().trim().optional()),
   RAZORPAY_KEY_ID: z.preprocess(
     emptyToUndefined,
     z
@@ -148,10 +158,34 @@ const envSchema = z.object({
       path: ["SMTP_HOST"],
     }
   )
-  .refine((data) => data.NODE_ENV !== "production" || data.MAIL_TRANSPORT === "smtp", {
-    message: "MAIL_TRANSPORT must be smtp in production",
-    path: ["MAIL_TRANSPORT"],
-  })
+  .refine(
+    (data) =>
+      data.MAIL_TRANSPORT !== "resend" ||
+      Boolean(data.RESEND_API_KEY && !/\s/.test(data.RESEND_API_KEY)),
+    {
+      message: "Valid RESEND_API_KEY (without spaces) is required when MAIL_TRANSPORT=resend",
+      path: ["RESEND_API_KEY"],
+    }
+  )
+  .refine(
+    (data) =>
+      data.MAIL_TRANSPORT !== "resend" || isValidSenderAddress(data.RESEND_FROM_EMAIL),
+    {
+      message:
+        "Valid RESEND_FROM_EMAIL (e.g. no-reply@domain.com or Name <no-reply@domain.com>) is required when MAIL_TRANSPORT=resend",
+      path: ["RESEND_FROM_EMAIL"],
+    }
+  )
+  .refine(
+    (data) =>
+      data.NODE_ENV !== "production" ||
+      data.MAIL_TRANSPORT === "smtp" ||
+      data.MAIL_TRANSPORT === "resend",
+    {
+      message: "MAIL_TRANSPORT must be smtp or resend in production",
+      path: ["MAIL_TRANSPORT"],
+    }
+  )
   .refine(
     (data) => data.TRANSLATION_PROVIDER !== "libretranslate" || Boolean(data.TRANSLATION_API_URL),
     {
@@ -197,59 +231,67 @@ const envSchema = z.object({
     }
   );
 
-const parsed = envSchema.safeParse(process.env);
+export function validateEnvConfig(rawEnv) {
+  const parsed = envSchema.safeParse(rawEnv);
 
-if (!parsed.success) {
-  const formattedErrors = parsed.error.issues
-    .map((issue) => `${issue.path.join(".") || "env"}: ${issue.message}`)
-    .join("; ");
+  if (!parsed.success) {
+    const formattedErrors = parsed.error.issues
+      .map((issue) => `${issue.path.join(".") || "env"}: ${issue.message}`)
+      .join("; ");
 
-  throw new Error(`Invalid environment configuration: ${formattedErrors}`);
+    throw new Error(`Invalid environment configuration: ${formattedErrors}`);
+  }
+
+  const normalizedClientUrl = new URL(parsed.data.CLIENT_URL).origin;
+
+  return {
+    nodeEnv: parsed.data.NODE_ENV,
+    port: parsed.data.PORT,
+    mongoUri: parsed.data.MONGO_URI,
+    clientUrl: normalizedClientUrl,
+    corsOrigins: parseCorsOrigins(normalizedClientUrl, parsed.data.CORS_ORIGINS),
+    trustProxy: resolveTrustProxy(parsed.data.NODE_ENV, parsed.data.TRUST_PROXY),
+    cookieSameSite: resolveCookieSameSite(
+      parsed.data.NODE_ENV,
+      normalizedClientUrl,
+      parsed.data.COOKIE_SAME_SITE
+    ),
+    jwtAccessSecret: parsed.data.JWT_ACCESS_SECRET,
+    jwtRefreshSecret: parsed.data.JWT_REFRESH_SECRET,
+    jwtAccessExpiresIn: parsed.data.JWT_ACCESS_EXPIRES_IN,
+    jwtRefreshExpiresIn: parsed.data.JWT_REFRESH_EXPIRES_IN,
+    bcryptSaltRounds: parsed.data.BCRYPT_SALT_ROUNDS,
+    mailTransport: parsed.data.MAIL_TRANSPORT,
+    smtp: {
+      host: parsed.data.SMTP_HOST,
+      port: parsed.data.SMTP_PORT,
+      secure: parsed.data.SMTP_SECURE,
+      user: parsed.data.SMTP_USER,
+      pass: parsed.data.SMTP_PASS,
+      from: parsed.data.SMTP_FROM,
+    },
+    resend: {
+      apiKey: parsed.data.RESEND_API_KEY || "",
+      fromEmail: parsed.data.RESEND_FROM_EMAIL || "",
+    },
+    razorpay: {
+      keyId: parsed.data.RAZORPAY_KEY_ID || "",
+      keySecret: parsed.data.RAZORPAY_KEY_SECRET || "",
+      webhookSecret: parsed.data.RAZORPAY_WEBHOOK_SECRET || "",
+    },
+    translation: {
+      provider: parsed.data.TRANSLATION_PROVIDER,
+      apiUrl: parsed.data.TRANSLATION_API_URL || "",
+      apiKey: parsed.data.TRANSLATION_API_KEY || "",
+    },
+    mediaStorage: {
+      provider: parsed.data.MEDIA_STORAGE_PROVIDER,
+      s3Bucket: parsed.data.S3_BUCKET || "",
+      s3Region: parsed.data.S3_REGION || "",
+      s3Endpoint: parsed.data.S3_ENDPOINT || "",
+      s3KeyPrefix: parsed.data.S3_KEY_PREFIX,
+    },
+  };
 }
 
-const normalizedClientUrl = new URL(parsed.data.CLIENT_URL).origin;
-
-export const env = {
-  nodeEnv: parsed.data.NODE_ENV,
-  port: parsed.data.PORT,
-  mongoUri: parsed.data.MONGO_URI,
-  clientUrl: normalizedClientUrl,
-  corsOrigins: parseCorsOrigins(normalizedClientUrl, parsed.data.CORS_ORIGINS),
-  trustProxy: resolveTrustProxy(parsed.data.NODE_ENV, parsed.data.TRUST_PROXY),
-  cookieSameSite: resolveCookieSameSite(
-    parsed.data.NODE_ENV,
-    normalizedClientUrl,
-    parsed.data.COOKIE_SAME_SITE
-  ),
-  jwtAccessSecret: parsed.data.JWT_ACCESS_SECRET,
-  jwtRefreshSecret: parsed.data.JWT_REFRESH_SECRET,
-  jwtAccessExpiresIn: parsed.data.JWT_ACCESS_EXPIRES_IN,
-  jwtRefreshExpiresIn: parsed.data.JWT_REFRESH_EXPIRES_IN,
-  bcryptSaltRounds: parsed.data.BCRYPT_SALT_ROUNDS,
-  mailTransport: parsed.data.MAIL_TRANSPORT,
-  smtp: {
-    host: parsed.data.SMTP_HOST,
-    port: parsed.data.SMTP_PORT,
-    secure: parsed.data.SMTP_SECURE,
-    user: parsed.data.SMTP_USER,
-    pass: parsed.data.SMTP_PASS,
-    from: parsed.data.SMTP_FROM,
-  },
-  razorpay: {
-    keyId: parsed.data.RAZORPAY_KEY_ID || "",
-    keySecret: parsed.data.RAZORPAY_KEY_SECRET || "",
-    webhookSecret: parsed.data.RAZORPAY_WEBHOOK_SECRET || "",
-  },
-  translation: {
-    provider: parsed.data.TRANSLATION_PROVIDER,
-    apiUrl: parsed.data.TRANSLATION_API_URL || "",
-    apiKey: parsed.data.TRANSLATION_API_KEY || "",
-  },
-  mediaStorage: {
-    provider: parsed.data.MEDIA_STORAGE_PROVIDER,
-    s3Bucket: parsed.data.S3_BUCKET || "",
-    s3Region: parsed.data.S3_REGION || "",
-    s3Endpoint: parsed.data.S3_ENDPOINT || "",
-    s3KeyPrefix: parsed.data.S3_KEY_PREFIX,
-  },
-};
+export const env = validateEnvConfig(process.env);

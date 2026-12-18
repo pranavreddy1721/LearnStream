@@ -4,7 +4,7 @@ This guide covers deploying LearnStream with:
 - **Frontend:** Vercel (or Cloudflare Pages) from `client/`
 - **Backend & Socket.IO:** Render (Node.js Web Service) from `server/`
 - **Database:** MongoDB Atlas (`mongodb+srv://...`)
-- **Email Delivery:** Gmail SMTP (or another production SMTP provider)
+- **Email Delivery:** Resend HTTPS API (`MAIL_TRANSPORT=resend`, recommended on Render Free) or SMTP (`MAIL_TRANSPORT=smtp` for local dev / hosts allowing outbound SMTP)
 - **Payments:** Razorpay **Test Mode** (`rzp_test_*`)
 
 ---
@@ -32,13 +32,15 @@ This guide covers deploying LearnStream with:
 | `JWT_ACCESS_EXPIRES_IN` | Access token lifetime | `15m` |
 | `JWT_REFRESH_EXPIRES_IN` | Refresh token lifetime | `7d` |
 | `BCRYPT_SALT_ROUNDS` | Password hash cost (`10`–`14`) | `12` |
-| `MAIL_TRANSPORT` | Must be `smtp` when `NODE_ENV=production` | `smtp` |
-| `SMTP_HOST` | SMTP server host | `smtp.gmail.com` |
+| `MAIL_TRANSPORT` | `"resend"` (recommended on Render Free), `"smtp"` (local/SMTP hosts), or `"json"` (dev only) | `resend` |
+| `RESEND_API_KEY` | Required when `MAIL_TRANSPORT=resend` | Set in Render dashboard |
+| `RESEND_FROM_EMAIL` | Verified Resend sender (`email` or `Name <email>`), required when `MAIL_TRANSPORT=resend` | `LearnStream <no-reply@yourdomain.com>` |
+| `SMTP_HOST` | SMTP server host (required when `MAIL_TRANSPORT=smtp`) | `smtp.gmail.com` |
 | `SMTP_PORT` | SMTP port (`587` STARTTLS or `465` TLS) | `587` |
 | `SMTP_SECURE` | `true` for port `465`, `false` for `587` | `false` |
-| `SMTP_USER` | SMTP account email | Set in Render dashboard |
-| `SMTP_PASS` | 16-char Gmail App Password or SMTP secret | Set in Render dashboard |
-| `SMTP_FROM` | Sender display name and address | `LearnStream <no-reply@yourdomain.com>` |
+| `SMTP_USER` | SMTP account email (required when `MAIL_TRANSPORT=smtp`) | Set in Render dashboard |
+| `SMTP_PASS` | 16-char Gmail App Password or SMTP secret (required when `MAIL_TRANSPORT=smtp`) | Set in Render dashboard |
+| `SMTP_FROM` | SMTP sender display name and address | `LearnStream <no-reply@yourdomain.com>` |
 | `RAZORPAY_KEY_ID` | Razorpay **Test Mode** Key ID (`rzp_test_*` enforced by validator) | `rzp_test_...` |
 | `RAZORPAY_KEY_SECRET` | Razorpay Test Mode secret | Set in Render dashboard |
 | `RAZORPAY_WEBHOOK_SECRET` | Webhook secret from Razorpay Dashboard -> Webhooks | Set in Render dashboard |
@@ -81,7 +83,21 @@ This guide covers deploying LearnStream with:
 
 ---
 
-## 4. Known Operational Notes Before Full Production Launch
+## 4. Production Email Delivery on Render (Resend HTTPS API)
+
+Render Free Web Services block outbound SMTP connections (ports `25`, `465`, and `587`), which causes `ETIMEDOUT` when using `MAIL_TRANSPORT=smtp`.
+
+For Render deployments:
+1. Create an API key in Resend and verify your sending domain (or use Resend's permitted test sender rules during initial setup).
+2. Set in Render environment variables:
+   - `MAIL_TRANSPORT=resend`
+   - `RESEND_API_KEY=<your-resend-api-key>`
+   - `RESEND_FROM_EMAIL=LearnStream <no-reply@yourdomain.com>`
+3. Keep `MAIL_TRANSPORT=smtp` (Gmail SMTP) or `MAIL_TRANSPORT=json` in `server/.env` for local development.
+
+---
+
+## 5. Known Operational Notes Before Full Production Launch
 
 - **Sample Media Storage:** Demo lessons stream and download from `server/assets/` (`videos/` and `subtitles/`) via `server/src/services/storage.service.js`. Ephemeral cloud filesystems (such as Render free tier) do not persist runtime uploads and are only suitable for bundled read-only demo assets; see [Media & WebRTC Scaling Architecture](MEDIA_AND_WEBRTC_ARCHITECTURE.md) for S3/R2 signed-URL setup, TURN configuration, and Redis horizontal scaling.
 - **Socket.IO Scaling:** Active meeting participant state is stored per server process (`rooms` Map). Multi-instance horizontal scaling requires a single sticky-session node or Redis Socket.IO adapter + Redis room store.

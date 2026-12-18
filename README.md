@@ -21,14 +21,22 @@ A subscription-based video learning platform built with the MERN stack (MongoDB,
 4. Verify API health:
    - `GET http://localhost:5000/api/v1/health`
 
-## Email Delivery & Gmail SMTP Setup
+## Email Delivery (Resend HTTPS API & Local Gmail SMTP)
 
-LearnStream uses Nodemailer (`server/src/services/mail.service.js`) driven entirely by environment variables in `server/.env`. Never hardcode credentials or commit `.env` files.
+LearnStream supports three email transports in [mail.service.js](server/src/services/mail.service.js) configured via `server/.env`:
 
-### Local Preview Mode (`json`)
-When external SMTP is not configured, set `MAIL_TRANSPORT=json` in `server/.env`. In `development`, OTP previews are printed in the backend server terminal without sending real emails. In `production`, `MAIL_TRANSPORT=smtp` is strictly required.
+- `MAIL_TRANSPORT=json` — Local preview mode (logs OTP/reset email previews to the backend console in `development`; blocked in `production`).
+- `MAIL_TRANSPORT=smtp` — Nodemailer SMTP (recommended for **local development** with Gmail SMTP).
+- `MAIL_TRANSPORT=resend` — Official **Resend HTTPS API** (`RESEND_API_KEY` + `RESEND_FROM_EMAIL`), recommended for cloud hosts such as Render Free where outbound SMTP ports are blocked (`ETIMEDOUT`).
 
-### Real Email Delivery with Gmail SMTP (`smtp`)
+### Production Cloud Setup with Resend (`resend`)
+```env
+MAIL_TRANSPORT=resend
+RESEND_API_KEY=your_resend_api_key
+RESEND_FROM_EMAIL=LearnStream <no-reply@yourdomain.com>
+```
+
+### Local Development Setup with Gmail SMTP (`smtp`)
 1. Enable **2-Step Verification** on the Google account you want to send from.
 2. Generate a **16-character Google App Password** for Mail (`Google Account -> Security -> 2-Step Verification -> App passwords`).
 3. Update `server/.env` with placeholder-free values (never commit real secrets):

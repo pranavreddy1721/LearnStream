@@ -8,6 +8,7 @@ process.env.JWT_ACCESS_SECRET = "test_access_secret_at_least_32_characters_long_
 process.env.JWT_REFRESH_SECRET = "test_refresh_secret_at_least_32_characters_long_2";
 process.env.MAIL_TRANSPORT = "json";
 
+const { validateEnvConfig } = await import("../../src/config/env.js");
 const { createMailService } = await import("../../src/services/mail.service.js");
 
 function startLocalSmtpHarness({ rejectRecipient = false, rejectAuth = false } = {}) {
@@ -184,5 +185,207 @@ describe("Mail service SMTP delivery & error handling", () => {
     } finally {
       await rcptHarness.close();
     }
+  });
+});
+
+describe("Mail service Resend HTTPS API delivery & env validation", () => {
+  it("delivers verification OTP, login OTP, and custom emails via mocked Resend SDK", async () => {
+    const sentPayloads = [];
+    const mockResendClient = {
+      emails: {
+        async send(payload) {
+          sentPayloads.push(payload);
+          return { data: { id: `re_msg_${sentPayloads.length}` }, error: null };
+        },
+      },
+    };
+
+    const mailService = createMailService(null, {
+      nodeEnv: "production",
+      mailTransport: "resend",
+      resendClient: mockResendClient,
+      resend: {
+        apiKey: "re_mocked_key_not_used_by_mock",
+        fromEmail: "LearnStream <no-reply@learnstream.example>",
+      },
+    });
+
+    assert.equal(await mailService.verifyConnection(), true);
+
+    const verifyRes = await mailService.sendVerificationOtpEmail({
+      to: "learner@example.com",
+      name: "Pranav",
+      otp: "654321",
+      expiresMinutes: 10,
+    });
+    assert.equal(verifyRes.provider, "resend");
+    assert.equal(verifyRes.messageId, "re_msg_1");
+    assert.deepEqual(verifyRes.accepted, ["learner@example.com"]);
+    assert.equal(sentPayloads[0].from, "LearnStream <no-reply@learnstream.example>");
+    assert.equal(sentPayloads[0].subject, "Verify your LearnStream email address");
+    assert.match(sentPayloads[0].text, /654321/);
+    assert.match(sentPayloads[0].html, /654321/);
+
+    const loginRes = await mailService.sendLoginOtpEmail({
+      to: "learner@example.com",
+      name: "Pranav",
+      otp: "112233",
+      deviceName: "Chrome on Windows",
+      approximateLocation: "Local Network",
+      expiresMinutes: 10,
+    });
+    assert.equal(loginRes.messageId, "re_msg_2");
+    assert.equal(sentPayloads[1].subject, "LearnStream login verification code");
+    assert.match(sentPayloads[1].text, /Chrome on Windows/);
+    assert.match(sentPayloads[1].html, /112233/);
+  });
+
+  it("handles Resend API error responses and network exceptions without exposing API keys or OTPs", async () => {
+    const originalConsoleError = console.error;
+    const loggedErrors = [];
+    console.error = (...args) => loggedErrors.push(args.join(" "));
+
+    try {
+      const errorMailService = createMailService(null, {
+        nodeEnv: "production",
+        mailTransport: "resend",
+        resend: {
+          apiKey: "re_super_secret_should_never_log",
+          fromEmail: "LearnStream <no-reply@learnstream.example>",
+        },
+        resendClient: {
+          emails: {
+            async send() {
+              return {
+                data: null,
+                error: {
+                  name: "validation_error",
+                  statusCode: 403,
+                  message: "Invalid token re_super_secret_should_never_log",
+                },
+              };
+            },
+          },
+        },
+      });
+
+      await assert.rejects(
+        () =>
+          errorMailService.sendVerificationOtpEmail({
+            to: "student@example.com",
+            name: "Student",
+            otp: "778899",
+            expiresMinutes: 10,
+          }),
+        (err) => err.statusCode === 503 && /Unable to deliver email right now/.test(err.message)
+      );
+
+      const thrownMailService = createMailService(null, {
+        nodeEnv: "production",
+        mailTransport: "resend",
+        resend: {
+          apiKey: "re_super_secret_should_never_log",
+          fromEmail: "LearnStream <no-reply@learnstream.example>",
+        },
+        resendClient: {
+          emails: {
+            async send() {
+              throw new Error("HTTPS fetch failed");
+            },
+          },
+        },
+      });
+
+      await assert.rejects(
+        () =>
+          thrownMailService.sendMail({
+            to: "student@example.com",
+            subject: "Reset your LearnStream password",
+            text: "Reset token body 778899",
+            html: "<p>Reset</p>",
+          }),
+        (err) => err.statusCode === 503
+      );
+
+      const logs = loggedErrors.join("\n");
+      assert.equal(logs.includes("re_super_secret_should_never_log"), false);
+      assert.equal(logs.includes("778899"), false);
+    } finally {
+      console.error = originalConsoleError;
+    }
+
+    const incompleteService = createMailService(null, {
+      nodeEnv: "production",
+      mailTransport: "resend",
+      resendClient: { emails: { async send() { return { data: { id: "1" }, error: null }; } } },
+      resend: { apiKey: "re_abc", fromEmail: "" },
+    });
+
+    await assert.rejects(
+      () => incompleteService.verifyConnection(),
+      (err) => err.statusCode === 503
+    );
+  });
+
+  it("validates Resend and production mail configuration via validateEnvConfig", () => {
+    const baseEnv = {
+      NODE_ENV: "production",
+      PORT: "5000",
+      MONGO_URI: "mongodb+srv://cluster.example.mongodb.net/learnstream",
+      CLIENT_URL: "https://learnstream.vercel.app",
+      JWT_ACCESS_SECRET: "a_valid_32_char_access_secret_value_1",
+      JWT_REFRESH_SECRET: "b_valid_32_char_refresh_secret_value_2",
+    };
+
+    const validResend = validateEnvConfig({
+      ...baseEnv,
+      MAIL_TRANSPORT: "resend",
+      RESEND_API_KEY: "re_test_mock_key_123",
+      RESEND_FROM_EMAIL: "LearnStream <no-reply@learnstream.example>",
+    });
+    assert.equal(validResend.mailTransport, "resend");
+    assert.equal(validResend.resend.apiKey, "re_test_mock_key_123");
+    assert.equal(validResend.resend.fromEmail, "LearnStream <no-reply@learnstream.example>");
+
+    assert.throws(
+      () =>
+        validateEnvConfig({
+          ...baseEnv,
+          MAIL_TRANSPORT: "json",
+        }),
+      /MAIL_TRANSPORT must be smtp or resend in production/
+    );
+
+    assert.throws(
+      () =>
+        validateEnvConfig({
+          ...baseEnv,
+          MAIL_TRANSPORT: "resend",
+          RESEND_FROM_EMAIL: "no-reply@learnstream.example",
+        }),
+      /RESEND_API_KEY/
+    );
+
+    assert.throws(
+      () =>
+        validateEnvConfig({
+          ...baseEnv,
+          MAIL_TRANSPORT: "resend",
+          RESEND_API_KEY: "re_valid_key",
+          RESEND_FROM_EMAIL: "not-an-email",
+        }),
+      /RESEND_FROM_EMAIL/
+    );
+
+    const validSmtp = validateEnvConfig({
+      ...baseEnv,
+      NODE_ENV: "development",
+      CLIENT_URL: "http://localhost:5173",
+      MAIL_TRANSPORT: "smtp",
+      SMTP_HOST: "smtp.gmail.com",
+      SMTP_USER: "dev@example.com",
+      SMTP_PASS: "app_password_placeholder",
+    });
+    assert.equal(validSmtp.mailTransport, "smtp");
   });
 });

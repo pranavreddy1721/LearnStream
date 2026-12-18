@@ -1,4 +1,5 @@
 import nodemailer from "nodemailer";
+import { Resend } from "resend";
 import { env } from "../config/env.js";
 import { ApiError } from "../utils/ApiError.js";
 
@@ -9,6 +10,7 @@ const SMTP_TIMEOUT_MS = {
 };
 
 let cachedDefaultTransporter = null;
+let cachedDefaultResendClient = null;
 
 function createTransporterFromConfig(config) {
   if (config.mailTransport === "smtp") {
@@ -39,6 +41,24 @@ function getDefaultTransporter() {
   return cachedDefaultTransporter;
 }
 
+function createResendClientFromConfig(config) {
+  if (config.resendClient) {
+    return config.resendClient;
+  }
+  const apiKey = config.resend?.apiKey;
+  if (!apiKey) {
+    throw new ApiError(503, "Resend API key is not configured.");
+  }
+  return new Resend(apiKey);
+}
+
+function getDefaultResendClient() {
+  if (!cachedDefaultResendClient) {
+    cachedDefaultResendClient = createResendClientFromConfig(env);
+  }
+  return cachedDefaultResendClient;
+}
+
 function formatSafeMailError(error) {
   const code = error?.code ? ` (${error.code})` : "";
   const responseCode = error?.responseCode ? ` [SMTP ${error.responseCode}]` : "";
@@ -51,18 +71,40 @@ function formatSafeMailError(error) {
   return `Email transport error${code}${responseCode}`;
 }
 
+function formatSafeResendError(error) {
+  const status = error?.statusCode ? ` [HTTP ${error.statusCode}]` : "";
+  const name = error?.name ? ` (${error.name})` : "";
+  const rawMessage = typeof error?.message === "string" ? error.message : "Resend delivery failed";
+  const redactedMessage = rawMessage.replace(/\bre_[A-Za-z0-9_]+/g, "[REDACTED_KEY]");
+  return `Resend API error${name}${status}: ${redactedMessage}`;
+}
+
 export function createMailService(customSender = null, transportConfig = null) {
   const activeConfig = transportConfig || env;
   const localTransporter = transportConfig
     ? createTransporterFromConfig(transportConfig)
     : null;
+  const localResendClient =
+    transportConfig && activeConfig.mailTransport === "resend"
+      ? createResendClientFromConfig(transportConfig)
+      : null;
 
   function resolveTransporter() {
     return localTransporter || getDefaultTransporter();
   }
 
+  function resolveResendClient() {
+    return localResendClient || getDefaultResendClient();
+  }
+
   async function verifyConnection() {
     if (customSender) {
+      return true;
+    }
+    if (activeConfig.mailTransport === "resend") {
+      if (!activeConfig.resend?.fromEmail || (!activeConfig.resendClient && !activeConfig.resend?.apiKey)) {
+        throw new ApiError(503, "Resend email configuration is incomplete.");
+      }
       return true;
     }
     if (activeConfig.mailTransport !== "smtp") {
@@ -78,9 +120,49 @@ export function createMailService(customSender = null, transportConfig = null) {
     }
   }
 
+  async function sendViaResend({ to, subject, text, html }) {
+    const fromEmail = activeConfig.resend?.fromEmail;
+    if (!fromEmail) {
+      throw new ApiError(503, "Resend sender email is not configured.");
+    }
+
+    try {
+      const resendClient = resolveResendClient();
+      const result = await resendClient.emails.send({
+        from: fromEmail,
+        to,
+        subject,
+        text,
+        html,
+      });
+
+      if (result?.error || !result?.data?.id) {
+        const apiError = result?.error || new Error("Resend did not return a message ID");
+        console.error(`Email delivery failed for "${subject}": ${formatSafeResendError(apiError)}`);
+        throw new ApiError(503, "Unable to deliver email right now. Please try again shortly.");
+      }
+
+      return {
+        messageId: result.data.id,
+        provider: "resend",
+        accepted: [to],
+      };
+    } catch (error) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      console.error(`Email delivery failed for "${subject}": ${formatSafeResendError(error)}`);
+      throw new ApiError(503, "Unable to deliver email right now. Please try again shortly.");
+    }
+  }
+
   async function sendMail({ to, subject, text, html }) {
     if (customSender) {
       return customSender({ to, subject, text, html });
+    }
+
+    if (activeConfig.mailTransport === "resend") {
+      return sendViaResend({ to, subject, text, html });
     }
 
     try {
