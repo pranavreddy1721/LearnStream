@@ -101,7 +101,7 @@ const envSchema = z.object({
   ),
   MAIL_TRANSPORT: z.preprocess(
     emptyToUndefined,
-    z.enum(["smtp", "resend", "json"]).default("json")
+    z.enum(["smtp", "resend", "brevo", "json"]).default("json")
   ),
   SMTP_HOST: z.preprocess(emptyToUndefined, z.string().trim().optional()),
   SMTP_PORT: z.preprocess(
@@ -120,6 +120,8 @@ const envSchema = z.object({
   ),
   RESEND_API_KEY: z.preprocess(emptyToUndefined, z.string().trim().optional()),
   RESEND_FROM_EMAIL: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+  BREVO_API_KEY: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+  BREVO_FROM_EMAIL: z.preprocess(emptyToUndefined, z.string().trim().optional()),
   RAZORPAY_KEY_ID: z.preprocess(
     emptyToUndefined,
     z
@@ -178,11 +180,30 @@ const envSchema = z.object({
   )
   .refine(
     (data) =>
+      data.MAIL_TRANSPORT !== "brevo" ||
+      Boolean(data.BREVO_API_KEY && !/\s/.test(data.BREVO_API_KEY)),
+    {
+      message: "Valid BREVO_API_KEY (without spaces) is required when MAIL_TRANSPORT=brevo",
+      path: ["BREVO_API_KEY"],
+    }
+  )
+  .refine(
+    (data) =>
+      data.MAIL_TRANSPORT !== "brevo" || isValidSenderAddress(data.BREVO_FROM_EMAIL),
+    {
+      message:
+        "Valid BREVO_FROM_EMAIL (e.g. no-reply@domain.com or Name <no-reply@domain.com>) is required when MAIL_TRANSPORT=brevo",
+      path: ["BREVO_FROM_EMAIL"],
+    }
+  )
+  .refine(
+    (data) =>
       data.NODE_ENV !== "production" ||
       data.MAIL_TRANSPORT === "smtp" ||
-      data.MAIL_TRANSPORT === "resend",
+      data.MAIL_TRANSPORT === "resend" ||
+      data.MAIL_TRANSPORT === "brevo",
     {
-      message: "MAIL_TRANSPORT must be smtp or resend in production",
+      message: "MAIL_TRANSPORT must be smtp, resend, or brevo in production",
       path: ["MAIL_TRANSPORT"],
     }
   )
@@ -273,6 +294,10 @@ export function validateEnvConfig(rawEnv) {
     resend: {
       apiKey: parsed.data.RESEND_API_KEY || "",
       fromEmail: parsed.data.RESEND_FROM_EMAIL || "",
+    },
+    brevo: {
+      apiKey: parsed.data.BREVO_API_KEY || "",
+      fromEmail: parsed.data.BREVO_FROM_EMAIL || "",
     },
     razorpay: {
       keyId: parsed.data.RAZORPAY_KEY_ID || "",

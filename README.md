@@ -21,19 +21,26 @@ A subscription-based video learning platform built with the MERN stack (MongoDB,
 4. Verify API health:
    - `GET http://localhost:5000/api/v1/health`
 
-## Email Delivery (Resend HTTPS API & Local Gmail SMTP)
+## Email Delivery (Brevo, Resend HTTPS APIs & Local Gmail SMTP)
 
-LearnStream supports three email transports in [mail.service.js](server/src/services/mail.service.js) configured via `server/.env`:
+LearnStream supports four email transports in [mail.service.js](server/src/services/mail.service.js) configured via `server/.env`:
 
 - `MAIL_TRANSPORT=json` — Local preview mode (logs OTP/reset email previews to the backend console in `development`; blocked in `production`).
 - `MAIL_TRANSPORT=smtp` — Nodemailer SMTP (recommended for **local development** with Gmail SMTP).
-- `MAIL_TRANSPORT=resend` — Official **Resend HTTPS API** (`RESEND_API_KEY` + `RESEND_FROM_EMAIL`), recommended for cloud hosts such as Render Free where outbound SMTP ports are blocked (`ETIMEDOUT`).
+- `MAIL_TRANSPORT=brevo` — **Brevo v3 HTTPS API** (`BREVO_API_KEY` + verified `BREVO_FROM_EMAIL`), works on cloud hosts such as Render Free where outbound SMTP ports are blocked.
+- `MAIL_TRANSPORT=resend` — Official **Resend HTTPS API** (`RESEND_API_KEY` + `RESEND_FROM_EMAIL`), also works over HTTPS on Render Free.
 
-### Production Cloud Setup with Resend (`resend`)
+### Production Cloud Setup with Brevo (`brevo`) or Resend (`resend`)
 ```env
-MAIL_TRANSPORT=resend
-RESEND_API_KEY=your_resend_api_key
-RESEND_FROM_EMAIL=LearnStream <no-reply@yourdomain.com>
+# Option A: Brevo
+MAIL_TRANSPORT=brevo
+BREVO_API_KEY=your_brevo_api_key
+BREVO_FROM_EMAIL=LearnStream <your_verified_sender@yourdomain.com>
+
+# Option B: Resend
+# MAIL_TRANSPORT=resend
+# RESEND_API_KEY=your_resend_api_key
+# RESEND_FROM_EMAIL=LearnStream <no-reply@yourdomain.com>
 ```
 
 ### Local Development Setup with Gmail SMTP (`smtp`)

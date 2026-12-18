@@ -353,7 +353,7 @@ describe("Mail service Resend HTTPS API delivery & env validation", () => {
           ...baseEnv,
           MAIL_TRANSPORT: "json",
         }),
-      /MAIL_TRANSPORT must be smtp or resend in production/
+      /MAIL_TRANSPORT must be smtp, resend, or brevo in production/
     );
 
     assert.throws(
@@ -387,5 +387,239 @@ describe("Mail service Resend HTTPS API delivery & env validation", () => {
       SMTP_PASS: "app_password_placeholder",
     });
     assert.equal(validSmtp.mailTransport, "smtp");
+  });
+});
+
+describe("Mail service Brevo HTTPS API delivery & env validation", () => {
+  it("delivers verification OTP, login OTP, and password-reset emails via mocked Brevo REST API", async () => {
+    const requests = [];
+    const mockFetch = async (url, init) => {
+      requests.push({
+        url,
+        method: init.method,
+        headers: init.headers,
+        body: JSON.parse(init.body),
+      });
+      return new Response(JSON.stringify({ messageId: `<brevo-msg-${requests.length}@smtp-relay.mailin.fr>` }), {
+        status: 201,
+        headers: { "Content-Type": "application/json" },
+      });
+    };
+
+    const mailService = createMailService(null, {
+      nodeEnv: "production",
+      mailTransport: "brevo",
+      brevoFetch: mockFetch,
+      brevo: {
+        apiKey: "xkeysib-mocked-brevo-key",
+        fromEmail: "LearnStream <verified@learnstream.example>",
+      },
+    });
+
+    assert.equal(await mailService.verifyConnection(), true);
+
+    const verifyRes = await mailService.sendVerificationOtpEmail({
+      to: "learner@example.com",
+      name: "Pranav",
+      otp: "314159",
+      expiresMinutes: 10,
+    });
+    assert.equal(verifyRes.provider, "brevo");
+    assert.equal(verifyRes.messageId, "<brevo-msg-1@smtp-relay.mailin.fr>");
+    assert.deepEqual(verifyRes.accepted, ["learner@example.com"]);
+    assert.equal(requests[0].url, "https://api.brevo.com/v3/smtp/email");
+    assert.equal(requests[0].headers["api-key"], "xkeysib-mocked-brevo-key");
+    assert.deepEqual(requests[0].body.sender, {
+      name: "LearnStream",
+      email: "verified@learnstream.example",
+    });
+    assert.deepEqual(requests[0].body.to, [{ email: "learner@example.com" }]);
+    assert.equal(requests[0].body.subject, "Verify your LearnStream email address");
+    assert.match(requests[0].body.textContent, /314159/);
+    assert.match(requests[0].body.htmlContent, /314159/);
+
+    // Also verify bare email sender format works cleanly for login OTP
+    const bareSenderService = createMailService(null, {
+      nodeEnv: "production",
+      mailTransport: "brevo",
+      brevoFetch: mockFetch,
+      brevo: {
+        apiKey: "xkeysib-mocked-brevo-key",
+        fromEmail: "verified@learnstream.example",
+      },
+    });
+
+    const loginRes = await bareSenderService.sendLoginOtpEmail({
+      to: "learner@example.com",
+      name: "Pranav",
+      otp: "987654",
+      deviceName: "Chrome on Windows",
+      approximateLocation: "Local Network",
+      expiresMinutes: 10,
+    });
+    assert.equal(loginRes.messageId, "<brevo-msg-2@smtp-relay.mailin.fr>");
+    assert.deepEqual(requests[1].body.sender, { email: "verified@learnstream.example" });
+    assert.equal(requests[1].body.subject, "LearnStream login verification code");
+    assert.match(requests[1].body.htmlContent, /987654/);
+  });
+
+  it("handles Brevo API errors, missing messageId, and timeouts without exposing API keys or OTPs", async () => {
+    const originalConsoleError = console.error;
+    const loggedErrors = [];
+    console.error = (...args) => loggedErrors.push(args.join(" "));
+
+    try {
+      const rejectedService = createMailService(null, {
+        nodeEnv: "production",
+        mailTransport: "brevo",
+        brevo: {
+          apiKey: "xkeysib-secret-never-log-12345",
+          fromEmail: "LearnStream <verified@learnstream.example>",
+        },
+        brevoFetch: async () =>
+          new Response(
+            JSON.stringify({
+              code: "invalid_parameter",
+              message: "Invalid recipient; key xkeysib-secret-never-log-12345 rejected",
+            }),
+            { status: 400, headers: { "Content-Type": "application/json" } }
+          ),
+      });
+
+      await assert.rejects(
+        () =>
+          rejectedService.sendVerificationOtpEmail({
+            to: "bad@example.com",
+            name: "Learner",
+            otp: "445566",
+            expiresMinutes: 10,
+          }),
+        (err) => err.statusCode === 503 && /Unable to deliver email right now/.test(err.message)
+      );
+
+      const missingIdService = createMailService(null, {
+        nodeEnv: "production",
+        mailTransport: "brevo",
+        brevo: {
+          apiKey: "xkeysib-secret-never-log-12345",
+          fromEmail: "verified@learnstream.example",
+        },
+        brevoFetch: async () =>
+          new Response(JSON.stringify({ ok: true }), {
+            status: 201,
+            headers: { "Content-Type": "application/json" },
+          }),
+      });
+
+      await assert.rejects(
+        () =>
+          missingIdService.sendMail({
+            to: "student@example.com",
+            subject: "Reset your LearnStream password",
+            text: "Reset link body",
+            html: "<p>Reset</p>",
+          }),
+        (err) => err.statusCode === 503
+      );
+
+      const timeoutService = createMailService(null, {
+        nodeEnv: "production",
+        mailTransport: "brevo",
+        brevoTimeoutMs: 15,
+        brevo: {
+          apiKey: "xkeysib-secret-never-log-12345",
+          fromEmail: "verified@learnstream.example",
+        },
+        brevoFetch: (_url, init) =>
+          new Promise((_resolve, reject) => {
+            init.signal.addEventListener("abort", () => {
+              const err = new Error("Aborted");
+              err.name = "AbortError";
+              reject(err);
+            });
+          }),
+      });
+
+      await assert.rejects(
+        () =>
+          timeoutService.sendVerificationOtpEmail({
+            to: "student@example.com",
+            name: "Student",
+            otp: "445566",
+            expiresMinutes: 10,
+          }),
+        (err) => err.statusCode === 503
+      );
+
+      const logs = loggedErrors.join("\n");
+      assert.equal(logs.includes("xkeysib-secret-never-log-12345"), false);
+      assert.equal(logs.includes("445566"), false);
+    } finally {
+      console.error = originalConsoleError;
+    }
+
+    const incompleteService = createMailService(null, {
+      nodeEnv: "production",
+      mailTransport: "brevo",
+      brevo: { apiKey: "", fromEmail: "verified@learnstream.example" },
+    });
+
+    await assert.rejects(
+      () => incompleteService.verifyConnection(),
+      (err) => err.statusCode === 503
+    );
+  });
+
+  it("validates Brevo configuration rules via validateEnvConfig", () => {
+    const baseEnv = {
+      NODE_ENV: "production",
+      PORT: "5000",
+      MONGO_URI: "mongodb+srv://cluster.example.mongodb.net/learnstream",
+      CLIENT_URL: "https://learnstream.vercel.app",
+      JWT_ACCESS_SECRET: "a_valid_32_char_access_secret_value_1",
+      JWT_REFRESH_SECRET: "b_valid_32_char_refresh_secret_value_2",
+    };
+
+    const validBrevo = validateEnvConfig({
+      ...baseEnv,
+      MAIL_TRANSPORT: "brevo",
+      BREVO_API_KEY: "xkeysib_test_mock_key_123",
+      BREVO_FROM_EMAIL: "LearnStream <verified@learnstream.example>",
+    });
+    assert.equal(validBrevo.mailTransport, "brevo");
+    assert.equal(validBrevo.brevo.apiKey, "xkeysib_test_mock_key_123");
+    assert.equal(validBrevo.brevo.fromEmail, "LearnStream <verified@learnstream.example>");
+
+    assert.throws(
+      () =>
+        validateEnvConfig({
+          ...baseEnv,
+          MAIL_TRANSPORT: "brevo",
+          BREVO_FROM_EMAIL: "verified@learnstream.example",
+        }),
+      /BREVO_API_KEY/
+    );
+
+    assert.throws(
+      () =>
+        validateEnvConfig({
+          ...baseEnv,
+          MAIL_TRANSPORT: "brevo",
+          BREVO_API_KEY: "xkeysib_with spaces",
+          BREVO_FROM_EMAIL: "verified@learnstream.example",
+        }),
+      /BREVO_API_KEY/
+    );
+
+    assert.throws(
+      () =>
+        validateEnvConfig({
+          ...baseEnv,
+          MAIL_TRANSPORT: "brevo",
+          BREVO_API_KEY: "xkeysib_valid_key",
+          BREVO_FROM_EMAIL: "invalid-sender",
+        }),
+      /BREVO_FROM_EMAIL/
+    );
   });
 });

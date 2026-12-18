@@ -71,12 +71,52 @@ function formatSafeMailError(error) {
   return `Email transport error${code}${responseCode}`;
 }
 
+const BREVO_EMAIL_ENDPOINT = "https://api.brevo.com/v3/smtp/email";
+const BREVO_TIMEOUT_MS = 15_000;
+
+function redactProviderApiKeys(message) {
+  return String(message || "")
+    .replace(/\bre_[A-Za-z0-9_]+/g, "[REDACTED_KEY]")
+    .replace(/\bxkeysib-[A-Za-z0-9-]+/gi, "[REDACTED_KEY]");
+}
+
+function parseSenderIdentity(rawSender) {
+  const trimmed = String(rawSender || "").trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  const bracketMatch = /^(.*)<\s*([^<>\s@]+@[^<>\s@]+\.[^<>\s@]+)\s*>$/.exec(trimmed);
+  if (bracketMatch) {
+    const cleanName = bracketMatch[1].trim().replace(/^["']|["']$/g, "");
+    const email = bracketMatch[2].trim();
+    return cleanName ? { name: cleanName, email } : { email };
+  }
+
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+    return { email: trimmed };
+  }
+
+  return null;
+}
+
 function formatSafeResendError(error) {
   const status = error?.statusCode ? ` [HTTP ${error.statusCode}]` : "";
   const name = error?.name ? ` (${error.name})` : "";
   const rawMessage = typeof error?.message === "string" ? error.message : "Resend delivery failed";
-  const redactedMessage = rawMessage.replace(/\bre_[A-Za-z0-9_]+/g, "[REDACTED_KEY]");
-  return `Resend API error${name}${status}: ${redactedMessage}`;
+  return `Resend API error${name}${status}: ${redactProviderApiKeys(rawMessage)}`;
+}
+
+function formatSafeBrevoError(error, statusCode = null) {
+  const status = statusCode || error?.statusCode ? ` [HTTP ${statusCode || error.statusCode}]` : "";
+  const code = error?.code ? ` (${error.code})` : "";
+  const rawMessage =
+    error?.name === "AbortError"
+      ? "Brevo API request timed out"
+      : typeof error?.message === "string"
+        ? error.message
+        : "Brevo delivery failed";
+  return `Brevo API error${code}${status}: ${redactProviderApiKeys(rawMessage)}`;
 }
 
 export function createMailService(customSender = null, transportConfig = null) {
@@ -104,6 +144,12 @@ export function createMailService(customSender = null, transportConfig = null) {
     if (activeConfig.mailTransport === "resend") {
       if (!activeConfig.resend?.fromEmail || (!activeConfig.resendClient && !activeConfig.resend?.apiKey)) {
         throw new ApiError(503, "Resend email configuration is incomplete.");
+      }
+      return true;
+    }
+    if (activeConfig.mailTransport === "brevo") {
+      if (!parseSenderIdentity(activeConfig.brevo?.fromEmail) || !activeConfig.brevo?.apiKey) {
+        throw new ApiError(503, "Brevo email configuration is incomplete.");
       }
       return true;
     }
@@ -156,6 +202,75 @@ export function createMailService(customSender = null, transportConfig = null) {
     }
   }
 
+  async function sendViaBrevo({ to, subject, text, html }) {
+    const sender = parseSenderIdentity(activeConfig.brevo?.fromEmail);
+    const apiKey = activeConfig.brevo?.apiKey;
+    if (!sender || !apiKey) {
+      throw new ApiError(503, "Brevo email configuration is incomplete.");
+    }
+
+    const fetchFn = activeConfig.brevoFetch || globalThis.fetch;
+    const timeoutMs = activeConfig.brevoTimeoutMs || BREVO_TIMEOUT_MS;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      const response = await fetchFn(BREVO_EMAIL_ENDPOINT, {
+        method: "POST",
+        headers: {
+          "api-key": apiKey,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          sender,
+          to: [{ email: to }],
+          subject,
+          textContent: text,
+          htmlContent: html,
+        }),
+        signal: controller.signal,
+      });
+
+      const payload = await response.json().catch(() => ({}));
+      const messageId =
+        typeof payload?.messageId === "string"
+          ? payload.messageId.trim()
+          : Array.isArray(payload?.messageIds) && typeof payload.messageIds[0] === "string"
+            ? payload.messageIds[0].trim()
+            : "";
+
+      if (!response.ok || !messageId) {
+        const upstreamError = {
+          code: payload?.code || "",
+          message:
+            payload?.message ||
+            (!response.ok
+              ? "Brevo API rejected the email delivery request"
+              : "Brevo did not return a message ID"),
+        };
+        console.error(
+          `Email delivery failed for "${subject}": ${formatSafeBrevoError(upstreamError, response.status)}`
+        );
+        throw new ApiError(503, "Unable to deliver email right now. Please try again shortly.");
+      }
+
+      return {
+        messageId,
+        provider: "brevo",
+        accepted: [to],
+      };
+    } catch (error) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      console.error(`Email delivery failed for "${subject}": ${formatSafeBrevoError(error)}`);
+      throw new ApiError(503, "Unable to deliver email right now. Please try again shortly.");
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async function sendMail({ to, subject, text, html }) {
     if (customSender) {
       return customSender({ to, subject, text, html });
@@ -163,6 +278,10 @@ export function createMailService(customSender = null, transportConfig = null) {
 
     if (activeConfig.mailTransport === "resend") {
       return sendViaResend({ to, subject, text, html });
+    }
+
+    if (activeConfig.mailTransport === "brevo") {
+      return sendViaBrevo({ to, subject, text, html });
     }
 
     try {
