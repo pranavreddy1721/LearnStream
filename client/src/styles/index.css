@@ -19,15 +19,182 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
+  --ls-bg: #f8fafc;
+  --ls-surface: #ffffff;
+  --ls-surface-muted: #f1f5f9;
+  --ls-border: rgba(226, 232, 240, 0.9);
+  --ls-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 1px 3px rgba(15, 23, 42, 0.03);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
+  --ls-bg: #090d16;
+  --ls-surface: #0f1623;
+  --ls-surface-muted: #141c2c;
+  --ls-border: rgba(30, 41, 59, 0.92);
+  --ls-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.25);
 }
 
 @layer base {
   body {
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    background-color: var(--ls-bg);
+  }
+}
+
+@keyframes lsFadeUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes lsDropdownIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes lsGradientShift {
+  0%,
+  100% {
+    background-position: 0% 25%;
+  }
+  50% {
+    background-position: 100% 75%;
+  }
+}
+
+@keyframes lsGlowPulse {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.16) translate3d(6px, -6px, 0);
+  }
+}
+
+@keyframes lsFloatSlow {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -10px, 0);
+  }
+}
+
+@keyframes lsFloatAlt {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, 9px, 0);
+  }
+}
+
+@keyframes lsFloatGentle {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -9px, 0);
+  }
+}
+
+.ls-enter {
+  animation: lsFadeUp 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ls-stagger-1 {
+  animation: lsFadeUp 500ms cubic-bezier(0.22, 1, 0.36, 1) 70ms both;
+}
+
+.ls-stagger-2 {
+  animation: lsFadeUp 540ms cubic-bezier(0.22, 1, 0.36, 1) 160ms both;
+}
+
+.ls-stagger-3 {
+  animation: lsFadeUp 580ms cubic-bezier(0.22, 1, 0.36, 1) 250ms both;
+}
+
+.ls-dropdown {
+  animation: lsDropdownIn 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ls-auth-bg {
+  background-color: #0b1020;
+  background-image: linear-gradient(130deg, #0b1020 0%, #161d3a 36%, #0d152a 68%, #1e1b4b 100%);
+  background-size: 240% 240%;
+  animation: lsGradientShift 12s ease-in-out infinite;
+}
+
+.ls-glow-pulse {
+  animation: lsGlowPulse 6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.ls-glow-pulse-alt {
+  animation: lsGlowPulse 7.5s ease-in-out -3s infinite;
+  will-change: transform, opacity;
+}
+
+.ls-float-slow {
+  animation: lsFloatSlow 4.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+.ls-float-alt {
+  animation: lsFloatAlt 5.8s ease-in-out -1.5s infinite;
+  will-change: transform;
+}
+
+.ls-float-gentle {
+  animation: lsFloatGentle 7s ease-in-out -0.8s infinite;
+  will-change: transform;
+}
+
+.ls-auth-grid {
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.08) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ls-enter,
+  .ls-stagger-1,
+  .ls-stagger-2,
+  .ls-stagger-3,
+  .ls-dropdown,
+  .ls-auth-bg,
+  .ls-glow-pulse,
+  .ls-glow-pulse-alt,
+  .ls-float-slow,
+  .ls-float-alt,
+  .ls-float-gentle {
+    animation: none !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
   }
 }
 

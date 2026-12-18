@@ -18,17 +18,8 @@ import { Spinner } from "@/components/common/Spinner";
 import { useAuth } from "@/features/auth/useAuth";
 import { CommentSection } from "@/features/comments/CommentSection";
 import { extractApiError } from "@/services/api";
-import { formatDuration } from "@/utils/formatters";
+import { formatDuration, getInitials } from "@/utils/formatters";
 import { fetchCourseDetails } from "./courses.api";
-
-function getInitials(name) {
-  return String(name || "I")
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() || "")
-    .join("");
-}
 
 export function CourseDetailPage() {
   const { slug } = useParams();
@@ -98,7 +89,7 @@ export function CourseDetailPage() {
   const hasSubtitles = lessons.some((lesson) => (lesson.subtitles || []).length > 0);
 
   return (
-    <section className="space-y-8">
+    <section className="ls-enter space-y-8">
       <Link
         to="/courses"
         className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 transition hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-400"

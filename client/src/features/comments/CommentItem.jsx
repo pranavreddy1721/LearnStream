@@ -12,17 +12,9 @@ import {
 import { useState } from "react";
 import { Alert } from "@/components/common/Alert";
 import { Button } from "@/components/common/Button";
+import { getInitials } from "@/utils/formatters";
 import { CommentComposer } from "./CommentComposer";
 import { DEFAULT_REPORT_REASONS } from "./comments.api";
-
-function getInitials(name) {
-  return String(name || "U")
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() || "")
-    .join("");
-}
 
 function renderContentWithMentions(text, mentions = []) {
   if (!text) return null;

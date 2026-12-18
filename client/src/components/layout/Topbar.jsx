@@ -15,15 +15,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Badge } from "@/components/common/Badge";
 import { useAuth } from "@/features/auth/useAuth";
 import { ThemeSwitcher } from "@/features/theme/ThemeSwitcher";
-
-function getInitials(name) {
-  return String(name || "U")
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() || "")
-    .join("");
-}
+import { getInitials } from "@/utils/formatters";
 
 export function Topbar({
   onOpenMobileMenu,
@@ -190,7 +182,7 @@ export function Topbar({
               </button>
 
               {notificationsOpen ? (
-                <div className="absolute right-0 mt-2 w-[calc(100vw-2rem)] max-w-72 rounded-2xl border border-slate-200 bg-white p-3 shadow-lg dark:border-slate-800 dark:bg-slate-900">
+                <div className="ls-dropdown absolute right-0 mt-2 w-[calc(100vw-2rem)] max-w-72 rounded-xl border border-slate-200 bg-white p-3 shadow-lg dark:border-slate-800 dark:bg-slate-900">
                 <div className="flex items-center justify-between border-b border-slate-100 pb-2 dark:border-slate-800">
                   <p className="text-xs font-semibold text-slate-900 dark:text-white">
                     Notifications
@@ -254,7 +246,7 @@ export function Topbar({
               {profileOpen ? (
                 <div
                   role="menu"
-                  className="absolute right-0 mt-2 w-64 origin-top-right rounded-2xl border border-slate-200 bg-white p-1.5 shadow-lg dark:border-slate-800 dark:bg-slate-900"
+                  className="ls-dropdown absolute right-0 mt-2 w-64 origin-top-right rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg dark:border-slate-800 dark:bg-slate-900"
                 >
                   <div className="border-b border-slate-100 px-3 py-2.5 dark:border-slate-800">
                     <div className="flex items-center justify-between gap-2">

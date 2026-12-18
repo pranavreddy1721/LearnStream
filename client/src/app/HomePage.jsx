@@ -113,8 +113,8 @@ export function HomePage() {
   const totalLessons = courses.reduce((sum, item) => sum + (item.lessonsCount || 0), 0);
 
   return (
-    <div className="space-y-12">
-      <section className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900/80 dark:shadow-none sm:p-8 lg:p-10">
+    <div className="ls-enter space-y-12">
+      <section className="rounded-xl border border-slate-200/90 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900/80 dark:shadow-none sm:p-8 lg:p-10">
         <div className="grid items-center gap-8 lg:grid-cols-12">
           <div className="space-y-5 lg:col-span-7">
             <Badge variant="primary">
@@ -278,7 +278,10 @@ export function HomePage() {
           {PLATFORM_BENEFITS.map((item) => {
             const Icon = item.icon;
             return (
-              <Card key={item.title} className="p-5">
+              <Card
+                key={item.title}
+                className="p-5 transition duration-150 hover:-translate-y-0.5 hover:border-slate-300 dark:hover:border-slate-700"
+              >
                 <div className="mb-3 flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 dark:bg-indigo-500/10 dark:text-indigo-400">
                   <Icon className="h-4.5 w-4.5" />
                 </div>

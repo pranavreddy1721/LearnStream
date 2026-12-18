@@ -402,7 +402,7 @@ export function CoursePlayerPage() {
   const resumeSeconds = activeLesson.progress?.lastPositionSeconds || 0;
 
   return (
-    <section className="space-y-5">
+    <section className="ls-enter space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 pb-4 dark:border-slate-800">
         <div className="min-w-0 space-y-1">
           <Link
@@ -572,7 +572,7 @@ export function CoursePlayerPage() {
         </div>
 
         <aside
-          className={`min-w-0 self-start rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900/90 dark:shadow-none sm:p-5 ${
+          className={`min-w-0 self-start rounded-xl border border-slate-200/90 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900/90 dark:shadow-none sm:p-5 ${
             theaterMode ? "" : "xl:sticky xl:top-22 xl:col-span-4"
           }`}
         >

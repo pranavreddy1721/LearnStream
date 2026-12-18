@@ -11,7 +11,7 @@ export function PageHeader({
   actions,
 }) {
   return (
-    <div className="space-y-3 border-b border-slate-200/80 pb-5 dark:border-slate-800/80">
+    <div className="space-y-3 border-b border-slate-200/80 pb-5 dark:border-slate-800/90">
       {backTo ? (
         <Link
           to={backTo}
@@ -25,17 +25,17 @@ export function PageHeader({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0 space-y-1">
           {eyebrow ? (
-            <p className="text-xs font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
               {eyebrow}
             </p>
           ) : null}
           <div className="flex items-center gap-2.5">
             {Icon ? (
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 dark:bg-indigo-500/10 dark:text-indigo-400">
-                <Icon className="h-5 w-5" />
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-indigo-200/70 bg-indigo-50 text-indigo-600 dark:border-indigo-500/20 dark:bg-indigo-500/15 dark:text-indigo-400">
+                <Icon className="h-4.5 w-4.5" />
               </div>
             ) : null}
-            <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-white sm:text-[26px]">
+            <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-white sm:text-2xl">
               {title}
             </h1>
           </div>

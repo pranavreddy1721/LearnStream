@@ -50,7 +50,7 @@ export function MainLayout({ children }) {
     return (
       <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900 dark:bg-[#090d16] dark:text-slate-100">
         <Topbar minimal subscription={effectiveSubscription} />
-        <main className="mx-auto w-full min-w-0 max-w-7xl flex-1 px-4 py-8 sm:px-6 lg:px-8">
+        <main className="mx-auto flex w-full min-w-0 max-w-7xl flex-1 items-center justify-center px-4 py-6 sm:px-6 sm:py-10 lg:px-8">
           {children}
         </main>
         <footer className="border-t border-slate-200/80 bg-white px-4 py-4 text-center text-xs text-slate-500 dark:border-slate-800/90 dark:bg-[#0f1623] dark:text-slate-400">

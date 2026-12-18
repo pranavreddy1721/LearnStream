@@ -70,10 +70,10 @@ export function OtpInput({ value = "", onChange, disabled = false, error }) {
             value={digit}
             onChange={(e) => updateDigit(index, e.target.value)}
             onKeyDown={(e) => handleKeyDown(index, e)}
-            className={`h-12 w-full max-w-12 rounded-lg border bg-white text-center text-lg font-semibold text-slate-900 transition focus:outline-none focus:ring-2 disabled:opacity-60 dark:bg-slate-950/80 dark:text-white ${
+            className={`h-12 w-full max-w-12 rounded-xl border bg-white text-center text-lg font-semibold tabular-nums text-slate-900 shadow-2xs transition duration-150 focus:-translate-y-0.5 focus:outline-none focus:ring-2 disabled:opacity-60 dark:bg-slate-950/75 dark:text-white dark:shadow-none ${
               error
-                ? "border-rose-500/60 focus:border-rose-400 focus:ring-rose-500/30"
-                : "border-slate-300 focus:border-indigo-500 focus:ring-indigo-500/30 dark:border-slate-700 dark:focus:border-indigo-400"
+                ? "border-rose-500/70 focus:border-rose-500 focus:ring-rose-500/20"
+                : "border-slate-300/90 hover:border-slate-400 focus:border-indigo-500 focus:ring-indigo-500/20 dark:border-slate-700/90 dark:hover:border-slate-600 dark:focus:border-indigo-400"
             }`}
           />
         ))}

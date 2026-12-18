@@ -120,7 +120,7 @@ export function SecurityDashboardPage() {
   }
 
   return (
-    <section className="space-y-6">
+    <section className="ls-enter space-y-6">
       <PageHeader
         eyebrow="Account Protection"
         title="Security &amp; Devices"

@@ -1,16 +1,7 @@
 import { BookOpen, Clock, Lock } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Badge } from "@/components/common/Badge";
-import { formatDuration } from "@/utils/formatters";
-
-function getInitials(name) {
-  return String(name || "I")
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() || "")
-    .join("");
-}
+import { formatDuration, getInitials } from "@/utils/formatters";
 
 export function CourseCard({ course }) {
   const progress = course.progress;
@@ -21,7 +12,7 @@ export function CourseCard({ course }) {
   return (
     <Link
       to={`/courses/${course.slug}`}
-      className="group flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs transition duration-150 hover:-translate-y-0.5 hover:border-indigo-400 hover:shadow-md dark:border-slate-800 dark:bg-slate-900/90 dark:shadow-none dark:hover:border-indigo-500/50"
+      className="group flex min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-xs transition duration-150 hover:-translate-y-0.5 hover:border-indigo-400 hover:shadow-md dark:border-slate-800 dark:bg-slate-900/90 dark:shadow-none dark:hover:border-indigo-500/50"
     >
       <div className="relative aspect-video w-full overflow-hidden bg-slate-900">
         <img

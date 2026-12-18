@@ -54,7 +54,7 @@ export function MyLearningPage() {
     tab === "in_progress" ? inProgress : tab === "completed" ? completed : accessibleCourses;
 
   return (
-    <section className="space-y-6">
+    <section className="ls-enter space-y-6">
       <PageHeader
         eyebrow="Personal Progress"
         title="My Learning"
@@ -109,7 +109,7 @@ export function MyLearningPage() {
           action={
             <Link
               to="/courses"
-              className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
             >
               Browse Courses
             </Link>
@@ -183,7 +183,7 @@ export function MyLearningPage() {
 
                     <Link
                       to={resumeTarget}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-indigo-700"
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-indigo-700"
                     >
                       <Play className="h-3.5 w-3.5" />
                       {pct > 0 && pct < 100 ? "Resume" : pct === 100 ? "Review" : "Start"}

@@ -83,7 +83,7 @@ export function AdminModerationPage() {
   }
 
   return (
-    <section className="space-y-6">
+    <section className="ls-enter space-y-6">
       <PageHeader
         eyebrow="Administration"
         title="Comment Moderation Dashboard"

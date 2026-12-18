@@ -95,7 +95,7 @@ export function HelpPage() {
   }, [tick]);
 
   return (
-    <section className="space-y-6">
+    <section className="ls-enter space-y-6">
       <PageHeader
         eyebrow="Platform Guide"
         title="Help &amp; Support"

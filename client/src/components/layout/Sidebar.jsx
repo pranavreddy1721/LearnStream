@@ -1,4 +1,5 @@
 import {
+  ArrowUpRight,
   BookOpen,
   CreditCard,
   Crown,
@@ -16,6 +17,7 @@ import {
 import { useEffect } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { useAuth } from "@/features/auth/useAuth";
+import { getInitials } from "@/utils/formatters";
 
 const NAV_ITEMS = [
   { label: "Dashboard", to: "/dashboard", icon: LayoutDashboard, matchPaths: ["/dashboard"] },
@@ -64,7 +66,7 @@ function SidebarContent({ subscription, onNavigate, isMobile = false }) {
             type="button"
             onClick={onNavigate}
             aria-label="Close navigation drawer"
-            className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+            className="rounded-lg border border-slate-200 p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 dark:border-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
@@ -81,15 +83,17 @@ function SidebarContent({ subscription, onNavigate, isMobile = false }) {
               key={item.to}
               to={item.to}
               onClick={onNavigate}
-              className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition ${
+              className={`group flex items-center gap-3 rounded-lg px-3 py-2 text-[13.5px] font-medium transition duration-150 ${
                 active
                   ? "bg-indigo-600 text-white shadow-xs"
-                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/70 dark:hover:text-white"
+                  : "text-slate-600 hover:bg-slate-100/90 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/70 dark:hover:text-white"
               }`}
             >
               <Icon
-                className={`h-4 w-4 shrink-0 ${
-                  active ? "text-white" : "text-slate-400 dark:text-slate-400"
+                className={`h-4 w-4 shrink-0 transition-colors ${
+                  active
+                    ? "text-white"
+                    : "text-slate-400 group-hover:text-slate-600 dark:text-slate-400 dark:group-hover:text-slate-200"
                 }`}
               />
               <span className="truncate">{item.label}</span>
@@ -99,16 +103,16 @@ function SidebarContent({ subscription, onNavigate, isMobile = false }) {
 
         {isAuthenticated && user?.role === "admin" ? (
           <div className="pt-3">
-            <p className="px-3.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+            <p className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
               Administration
             </p>
             <NavLink
               to="/admin/moderation"
               onClick={onNavigate}
-              className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition ${
+              className={`group flex items-center gap-3 rounded-lg px-3 py-2 text-[13.5px] font-medium transition duration-150 ${
                 location.pathname.startsWith("/admin/moderation")
                   ? "bg-indigo-600 text-white shadow-xs"
-                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/70 dark:hover:text-white"
+                  : "text-slate-600 hover:bg-slate-100/90 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/70 dark:hover:text-white"
               }`}
             >
               <ShieldAlert className="h-4 w-4 shrink-0" />
@@ -118,9 +122,9 @@ function SidebarContent({ subscription, onNavigate, isMobile = false }) {
         ) : null}
       </nav>
 
-      <div className="shrink-0 border-t border-slate-200/80 p-3.5 dark:border-slate-800/90">
-        <div className="rounded-2xl border border-indigo-200/80 bg-indigo-50/70 p-4 dark:border-indigo-500/25 dark:bg-indigo-500/10">
-          <div className="flex items-center gap-2">
+      <div className="shrink-0 space-y-3 border-t border-slate-200/80 p-3 dark:border-slate-800/90">
+        <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/70 p-3.5 dark:border-indigo-500/20 dark:bg-indigo-500/10">
+          <div className="flex items-center gap-2.5">
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-white">
               {isPaidTopTier ? <Crown className="h-3.5 w-3.5" /> : <Sparkles className="h-3.5 w-3.5" />}
             </span>
@@ -128,12 +132,12 @@ function SidebarContent({ subscription, onNavigate, isMobile = false }) {
               <p className="truncate text-xs font-semibold text-slate-900 dark:text-white">
                 {isAuthenticated
                   ? isPaidTopTier
-                    ? `${currentPlanName} Membership`
+                    ? `${currentPlanName} Member`
                     : `Upgrade from ${currentPlanName}`
-                  : "Unlock All Courses"}
+                  : "Unlock Full Curriculum"}
               </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                {isPaidTopTier ? "All tiers & 25/day downloads" : "HD playback & higher quotas"}
+              <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                {isPaidTopTier ? "4K quality & 25/day downloads" : "HD streams & higher quotas"}
               </p>
             </div>
           </div>
@@ -141,11 +145,41 @@ function SidebarContent({ subscription, onNavigate, isMobile = false }) {
           <Link
             to={isPaidTopTier ? "/billing" : "/plans"}
             onClick={onNavigate}
-            className="mt-3 flex w-full items-center justify-center rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-indigo-700 dark:hover:bg-indigo-500"
+            className="mt-2.5 flex w-full items-center justify-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-700 dark:hover:bg-indigo-500"
           >
-            {isPaidTopTier ? "Manage Billing" : "Upgrade Plan"}
+            <span>{isPaidTopTier ? "Manage Billing" : "Upgrade Plan"}</span>
+            <ArrowUpRight className="h-3.5 w-3.5" />
           </Link>
         </div>
+
+        {isAuthenticated ? (
+          <Link
+            to="/dashboard"
+            onClick={onNavigate}
+            className="flex items-center gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/80 p-2.5 transition hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900/80 dark:hover:border-slate-700"
+          >
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-xs font-semibold text-white">
+              {getInitials(user?.name)}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-semibold text-slate-900 dark:text-white">
+                {user?.name}
+              </p>
+              <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                {currentPlanName} Plan &middot; {user?.isEmailVerified ? "Verified" : "Pending OTP"}
+              </p>
+            </div>
+          </Link>
+        ) : (
+          <Link
+            to="/login"
+            onClick={onNavigate}
+            className="flex items-center justify-between rounded-xl border border-slate-200/90 bg-slate-50/80 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900/80 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <span>Sign in to account</span>
+            <ArrowUpRight className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+          </Link>
+        )}
       </div>
     </div>
   );
@@ -172,7 +206,12 @@ export function Sidebar({ mobileOpen, onCloseMobile, subscription }) {
       </aside>
 
       {mobileOpen ? (
-        <div className="fixed inset-0 z-50 flex lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation menu">
+        <div
+          className="fixed inset-0 z-50 flex lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Navigation menu"
+        >
           <div
             className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs"
             onClick={onCloseMobile}

@@ -122,7 +122,7 @@ export function BillingPage() {
   }
 
   return (
-    <section className="space-y-6">
+    <section className="ls-enter space-y-6">
       <PageHeader
         eyebrow="Payments &amp; Invoices"
         title="Billing &amp; Subscriptions"

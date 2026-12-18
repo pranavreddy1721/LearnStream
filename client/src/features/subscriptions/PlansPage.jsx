@@ -228,7 +228,7 @@ export function PlansPage() {
   }
 
   return (
-    <section className="space-y-8">
+    <section className="ls-enter space-y-8">
       <PageHeader
         eyebrow="Membership &amp; Quotas"
         title="Subscription Plans"
@@ -310,7 +310,7 @@ export function PlansPage() {
           return (
             <div
               key={plan.code}
-              className={`flex min-w-0 max-w-full flex-col justify-between rounded-2xl border bg-white p-5 shadow-xs transition dark:bg-slate-900/90 dark:shadow-none sm:p-6 ${
+              className={`flex min-w-0 max-w-full flex-col justify-between rounded-xl border bg-white p-5 shadow-xs transition hover:-translate-y-0.5 dark:bg-slate-900/90 dark:shadow-none sm:p-6 ${
                 isCurrent
                   ? "border-emerald-500 ring-1 ring-emerald-500/30"
                   : isRecommended

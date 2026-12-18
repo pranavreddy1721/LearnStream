@@ -19,7 +19,7 @@ import { Alert } from "@/components/common/Alert";
 import { Badge } from "@/components/common/Badge";
 import { Card, CardBody, CardHeader } from "@/components/common/Card";
 import { EmptyState } from "@/components/common/EmptyState";
-import { Spinner } from "@/components/common/Spinner";
+import { DashboardSkeleton } from "@/components/common/Skeleton";
 import { StatCard } from "@/components/common/StatCard";
 import { CourseCard } from "@/features/courses/CourseCard";
 import { fetchCourseDetails, fetchCourses } from "@/features/courses/courses.api";
@@ -347,21 +347,24 @@ export function DashboardPage() {
   }, [courses, downloads, loginHistory]);
 
   return (
-    <section className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-[28px]">
+    <section className="ls-enter space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200/90 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-[#0f1623] dark:shadow-none sm:p-6">
+        <div className="min-w-0 space-y-1">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+            Student Workspace
+          </p>
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-white sm:text-[26px]">
             Welcome back, {user?.name}
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400">
-            Continue your learning journey and achieve your goals.
+            Continue your learning journey and track your module progress in one place.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
           <Link
             to="/courses"
-            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700"
+            className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700 dark:hover:bg-indigo-500"
           >
             <BookOpen className="h-4 w-4" />
             Explore Courses
@@ -369,10 +372,10 @@ export function DashboardPage() {
           {user?.isEmailVerified ? (
             <Link
               to="/meetings"
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:shadow-none dark:hover:bg-slate-800"
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:shadow-none dark:hover:bg-slate-700/80"
             >
               <Video className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-              Live Meetings
+              Join Meetings
             </Link>
           ) : null}
         </div>
@@ -396,43 +399,40 @@ export function DashboardPage() {
         </Alert>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          label="Enrolled Courses"
-          value={loading ? "—" : metrics.enrolledCount}
-          hint={`${courses.length} total courses in catalogue`}
-          icon={BookOpen}
-          tone="indigo"
-        />
-        <StatCard
-          label="Lessons Completed"
-          value={loading ? "—" : metrics.completedLessons}
-          hint={`Out of ${metrics.totalLessons} accessible lessons`}
-          icon={CheckCircle2}
-          tone="emerald"
-        />
-        <StatCard
-          label="Overall Progress"
-          value={loading ? "—" : `${metrics.overallProgress}%`}
-          hint="Across enrolled courses"
-          icon={TrendingUp}
-          tone="indigo"
-        />
-        <StatCard
-          label="Total Watch Time"
-          value={loading ? "—" : formatWatchSummary(metrics.totalWatchSeconds)}
-          hint="Tracked from saved lesson progress"
-          icon={Clock}
-          tone="sky"
-        />
-      </div>
-
       {loading ? (
-        <Card className="flex min-h-[220px] items-center justify-center">
-          <Spinner size="lg" label="Loading your learning overview..." />
-        </Card>
+        <DashboardSkeleton />
       ) : (
         <>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard
+              label="Enrolled Courses"
+              value={metrics.enrolledCount}
+              hint={`${courses.length} total courses in catalogue`}
+              icon={BookOpen}
+              tone="indigo"
+            />
+            <StatCard
+              label="Lessons Completed"
+              value={metrics.completedLessons}
+              hint={`Out of ${metrics.totalLessons} accessible lessons`}
+              icon={CheckCircle2}
+              tone="emerald"
+            />
+            <StatCard
+              label="Overall Progress"
+              value={`${metrics.overallProgress}%`}
+              hint="Across enrolled courses"
+              icon={TrendingUp}
+              tone="indigo"
+            />
+            <StatCard
+              label="Total Watch Time"
+              value={formatWatchSummary(metrics.totalWatchSeconds)}
+              hint="Tracked from saved lesson progress"
+              icon={Clock}
+              tone="sky"
+            />
+          </div>
           <div className="grid gap-6 lg:grid-cols-12">
             <div className="min-w-0 lg:col-span-8">
               <Card className="h-full">

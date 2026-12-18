@@ -100,7 +100,7 @@ export function DownloadsPage() {
     monthlyLimit > 0 ? Math.min(100, Math.round((usedThisMonth / monthlyLimit) * 100)) : 0;
 
   return (
-    <section className="space-y-6">
+    <section className="ls-enter space-y-6">
       <PageHeader
         eyebrow="Offline Access"
         title="Controlled Downloads"

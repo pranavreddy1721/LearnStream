@@ -92,7 +92,7 @@ export function CoursesPage() {
   const hasFilters = Boolean(selectedCategory || selectedLevel || searchInput.trim());
 
   return (
-    <section className="space-y-6">
+    <section className="ls-enter space-y-6">
       <PageHeader
         eyebrow="Curriculum Catalogue"
         title="Courses"

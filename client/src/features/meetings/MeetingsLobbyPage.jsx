@@ -134,7 +134,7 @@ export function MeetingsLobbyPage() {
   }
 
   return (
-    <section className="space-y-6">
+    <section className="ls-enter space-y-6">
       <PageHeader
         eyebrow="Real-Time Collaboration"
         title="Live Video Meetings"

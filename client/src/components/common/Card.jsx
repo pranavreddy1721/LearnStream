@@ -1,7 +1,7 @@
 export function Card({ className = "", children, ...props }) {
   return (
     <div
-      className={`min-w-0 max-w-full rounded-2xl border border-slate-200/90 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900/90 dark:shadow-none ${className}`}
+      className={`min-w-0 max-w-full rounded-xl border border-slate-200/90 bg-white shadow-xs transition-colors dark:border-slate-800 dark:bg-[#0f1623] dark:shadow-none ${className}`}
       {...props}
     >
       {children}
@@ -12,17 +12,17 @@ export function Card({ className = "", children, ...props }) {
 export function CardHeader({ title, description, icon: Icon, actions, className = "" }) {
   return (
     <div
-      className={`flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 px-5 py-4 dark:border-slate-800 sm:px-6 ${className}`}
+      className={`flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 px-5 py-3.5 dark:border-slate-800/90 sm:px-6 ${className}`}
     >
       <div className="flex min-w-0 items-center gap-2.5">
         {Icon ? (
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 dark:bg-indigo-500/10 dark:text-indigo-400">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-400">
             <Icon className="h-4 w-4" />
           </div>
         ) : null}
         <div className="min-w-0">
           {title ? (
-            <h2 className="truncate text-base font-semibold text-slate-900 dark:text-white">
+            <h2 className="truncate text-[15px] font-semibold tracking-tight text-slate-900 dark:text-white">
               {title}
             </h2>
           ) : null}

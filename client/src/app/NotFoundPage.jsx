@@ -5,7 +5,7 @@ import { Card } from "@/components/common/Card";
 
 export function NotFoundPage() {
   return (
-    <section className="mx-auto max-w-lg py-12">
+    <section className="ls-enter mx-auto max-w-lg py-12">
       <Card className="space-y-4 p-8 text-center">
         <Badge variant="primary" className="mx-auto">
           404 Not Found
