@@ -1,4 +1,27 @@
-import { getLessonSubtitleContent, prepareLessonVideoStream } from "./streaming.service.js";
+import {
+  createLessonStreamToken,
+  getLessonSubtitleContent,
+  prepareLessonVideoStream,
+} from "./streaming.service.js";
+
+export async function issueStreamToken(req, res) {
+  const quality =
+    typeof req.body?.quality === "string"
+      ? req.body.quality
+      : typeof req.query?.quality === "string"
+        ? req.query.quality
+        : null;
+
+  const renew = Boolean(req.body?.renew);
+  const tokenPayload = await createLessonStreamToken(req.params.lessonId, req.user, quality, {
+    renew,
+  });
+
+  res.status(200).json({
+    success: true,
+    data: tokenPayload,
+  });
+}
 
 export async function streamVideo(req, res) {
   const quality = typeof req.query.quality === "string" ? req.query.quality : null;
@@ -9,7 +32,10 @@ export async function streamVideo(req, res) {
     quality
   );
 
-  res.writeHead(statusCode, headers);
+  res.writeHead(statusCode, {
+    ...headers,
+    "Cache-Control": "no-store",
+  });
 
   req.on("close", () => {
     if (!stream.destroyed) {
@@ -36,6 +62,6 @@ export async function streamSubtitle(req, res) {
   );
 
   res.setHeader("Content-Type", "text/vtt; charset=utf-8");
-  res.setHeader("Cache-Control", "private, max-age=300");
+  res.setHeader("Cache-Control", "no-store");
   res.status(200).send(vttContent);
 }

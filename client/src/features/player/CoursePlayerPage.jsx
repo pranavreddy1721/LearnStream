@@ -23,6 +23,7 @@ import {
   fetchCourseDetails,
   getLessonStreamUrl,
   getLessonSubtitleUrl,
+  issueLessonStreamToken,
   saveLessonProgress,
   updateLessonCompletion,
 } from "@/features/courses/courses.api";
@@ -54,6 +55,12 @@ export function CoursePlayerPage() {
   const [downloading, setDownloading] = useState(false);
   const [downloadMessage, setDownloadMessage] = useState("");
   const [downloadError, setDownloadError] = useState("");
+  const [streamSession, setStreamSession] = useState({
+    lessonId: null,
+    token: null,
+    error: "",
+  });
+  const renewalPromiseRef = useRef(null);
   const downloadAbortRef = useRef(null);
 
   useEffect(() => {
@@ -95,6 +102,79 @@ export function CoursePlayerPage() {
     lessons.find((item) => item._id === progress?.lastLessonId) ||
     lessons[0] ||
     null;
+
+  const activeLessonId = activeLesson?._id || null;
+  const hasCourseAccess = course?.hasAccess !== false;
+
+  useEffect(() => {
+    if (!activeLessonId || !hasCourseAccess) {
+      return undefined;
+    }
+
+    const controller = new AbortController();
+
+    issueLessonStreamToken(activeLessonId, null, controller.signal)
+      .then((payload) => {
+        if (!controller.signal.aborted) {
+          setStreamSession({
+            lessonId: activeLessonId,
+            token: payload?.data?.token || null,
+            error: "",
+          });
+        }
+      })
+      .catch((err) => {
+        if (axios.isCancel(err)) {
+          return;
+        }
+        setStreamSession({
+          lessonId: activeLessonId,
+          token: null,
+          error: extractApiError(err, "Unable to authorize video stream.").message,
+        });
+      });
+
+    return () => controller.abort();
+  }, [activeLessonId, hasCourseAccess]);
+
+  const handleRenewStreamToken = useCallback(
+    async ({ quality = null } = {}) => {
+      if (!activeLessonId || !hasCourseAccess) {
+        return null;
+      }
+
+      if (renewalPromiseRef.current) {
+        return renewalPromiseRef.current;
+      }
+
+      const promise = issueLessonStreamToken(activeLessonId, { quality, renew: true })
+        .then((payload) => {
+          const nextToken = payload?.data?.token || null;
+          setStreamSession({
+            lessonId: activeLessonId,
+            token: nextToken,
+            error: nextToken ? "" : "Unable to authorize video stream.",
+          });
+          return nextToken;
+        })
+        .catch((err) => {
+          const message = extractApiError(err, "Unable to authorize video stream.").message;
+          setStreamSession({
+            lessonId: activeLessonId,
+            token: null,
+            error: message,
+          });
+          return null;
+        })
+        .finally(() => {
+          renewalPromiseRef.current = null;
+        });
+
+      renewalPromiseRef.current = promise;
+      return promise;
+    },
+    [activeLessonId, hasCourseAccess]
+  );
 
   const activeIndex = activeLesson
     ? lessons.findIndex((item) => item._id === activeLesson._id)
@@ -292,16 +372,31 @@ export function CoursePlayerPage() {
     );
   }
 
-  const subtitleTracks = (activeLesson.subtitles || []).map((track) => ({
-    ...track,
-    src: getLessonSubtitleUrl(activeLesson._id, track.lang),
-  }));
+  const activeStreamToken =
+    streamSession.lessonId === activeLesson._id ? streamSession.token : null;
+  const isAuthorizingStream =
+    streamSession.lessonId !== activeLesson._id && !streamSession.error;
+  const streamTokenError =
+    streamSession.lessonId === activeLesson._id ? streamSession.error : "";
 
-  const qualitySources = (activeLesson.videoSources || []).map((source) => ({
-    quality: source.quality,
-    label: source.label,
-    src: getLessonStreamUrl(activeLesson._id, source.quality),
-  }));
+  const subtitleTracks = activeStreamToken
+    ? (activeLesson.subtitles || []).map((track) => ({
+        ...track,
+        src: getLessonSubtitleUrl(activeLesson._id, track.lang, activeStreamToken),
+      }))
+    : [];
+
+  const qualitySources = activeStreamToken
+    ? (activeLesson.videoSources || []).map((source) => ({
+        quality: source.quality,
+        label: source.label,
+        allowed: source.allowed !== false,
+        src: getLessonStreamUrl(activeLesson._id, {
+          quality: source.quality,
+          streamToken: activeStreamToken,
+        }),
+      }))
+    : [];
 
   const isCompleted = Boolean(activeLesson.progress?.completed);
   const resumeSeconds = activeLesson.progress?.lastPositionSeconds || 0;
@@ -338,12 +433,22 @@ export function CoursePlayerPage() {
       </div>
 
       {progressError ? <Alert variant="warning">{progressError}</Alert> : null}
+      {streamTokenError ? <Alert variant="error">{streamTokenError}</Alert> : null}
 
       <div className={`grid gap-6 ${theaterMode ? "grid-cols-1" : "xl:grid-cols-12"}`}>
         <div className={`min-w-0 space-y-4 ${theaterMode ? "" : "xl:col-span-8"}`}>
-          <VideoPlayer
-            key={activeLesson._id}
-            src={getLessonStreamUrl(activeLesson._id)}
+          {isAuthorizingStream ? (
+            <div className="flex aspect-video w-full items-center justify-center rounded-xl border border-slate-300 bg-slate-950 text-slate-200 dark:border-slate-800">
+              <Spinner label="Authorizing video stream..." />
+            </div>
+          ) : (
+            <VideoPlayer
+              key={activeLesson._id}
+              src={
+                activeStreamToken
+                  ? getLessonStreamUrl(activeLesson._id, { streamToken: activeStreamToken })
+                  : ""
+              }
             sources={qualitySources}
             title={activeLesson.title}
             subtitles={subtitleTracks}
@@ -354,6 +459,7 @@ export function CoursePlayerPage() {
             theaterMode={theaterMode}
             onToggleTheaterMode={() => setTheaterMode((prev) => !prev)}
             onSaveProgress={handleSaveProgress}
+            onRenewStreamToken={handleRenewStreamToken}
             onEnded={handleVideoEnded}
             autoplayNext={
               autoplayCountdown !== null && nextLesson
@@ -366,6 +472,7 @@ export function CoursePlayerPage() {
                 : null
             }
           />
+          )}
 
           <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
             <div className="flex flex-wrap items-center gap-2">

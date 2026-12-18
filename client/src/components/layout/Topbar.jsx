@@ -124,8 +124,8 @@ export function Topbar({
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md dark:border-slate-800/90 dark:bg-[#0f1623]/95">
-      <div className="flex h-16 items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
-        <div className="flex min-w-0 flex-1 items-center gap-3">
+      <div className="flex h-16 items-center justify-between gap-2 px-3 sm:gap-3 sm:px-6 lg:px-8">
+        <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
           {!minimal ? (
             <button
               type="button"
@@ -138,12 +138,12 @@ export function Topbar({
           ) : (
             <Link
               to="/"
-              className="flex shrink-0 items-center gap-2 text-base font-bold tracking-tight text-slate-900 dark:text-white"
+              className="flex min-w-0 items-center gap-2 text-sm font-bold tracking-tight text-slate-900 dark:text-white sm:text-base"
             >
-              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-xs">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-xs">
                 <PlayCircle className="h-4.5 w-4.5" />
               </span>
-              <span>LearnStream</span>
+              <span className="truncate">LearnStream</span>
             </Link>
           )}
 
@@ -162,7 +162,7 @@ export function Topbar({
           ) : null}
         </div>
 
-        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
           {minimal ? (
             <nav className="hidden items-center gap-3 pr-2 text-sm font-medium text-slate-600 dark:text-slate-300 sm:flex">
               <Link to="/courses" className="hover:text-indigo-600 dark:hover:text-indigo-400">
@@ -174,22 +174,23 @@ export function Topbar({
             </nav>
           ) : null}
 
-          <div className="relative" ref={notifRef}>
-            <button
-              type="button"
-              onClick={() => setNotificationsOpen((prev) => !prev)}
-              aria-label="Notifications"
-              aria-expanded={notificationsOpen}
-              className="relative rounded-xl border border-slate-200 bg-white p-2 text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
-            >
-              <Bell className="h-4 w-4" />
-              {notifications.length > 0 ? (
-                <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-indigo-600" />
-              ) : null}
-            </button>
+          {isAuthenticated ? (
+            <div className="relative" ref={notifRef}>
+              <button
+                type="button"
+                onClick={() => setNotificationsOpen((prev) => !prev)}
+                aria-label="Notifications"
+                aria-expanded={notificationsOpen}
+                className="relative rounded-xl border border-slate-200 bg-white p-2 text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+              >
+                <Bell className="h-4 w-4" />
+                {notifications.length > 0 ? (
+                  <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-indigo-600" />
+                ) : null}
+              </button>
 
-            {notificationsOpen ? (
-              <div className="absolute right-0 mt-2 w-72 rounded-2xl border border-slate-200 bg-white p-3 shadow-lg dark:border-slate-800 dark:bg-slate-900">
+              {notificationsOpen ? (
+                <div className="absolute right-0 mt-2 w-[calc(100vw-2rem)] max-w-72 rounded-2xl border border-slate-200 bg-white p-3 shadow-lg dark:border-slate-800 dark:bg-slate-900">
                 <div className="flex items-center justify-between border-b border-slate-100 pb-2 dark:border-slate-800">
                   <p className="text-xs font-semibold text-slate-900 dark:text-white">
                     Notifications
@@ -223,8 +224,9 @@ export function Topbar({
                   </ul>
                 )}
               </div>
-            ) : null}
-          </div>
+              ) : null}
+            </div>
+          ) : null}
 
           <ThemeSwitcher compact />
 

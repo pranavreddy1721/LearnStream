@@ -25,11 +25,48 @@ export async function updateLessonCompletion(courseId, lessonId, completed) {
   return response.data;
 }
 
-export function getLessonStreamUrl(lessonId, quality = null) {
-  const base = `${apiBaseUrl}/stream/lessons/${lessonId}`;
-  return quality ? `${base}?quality=${encodeURIComponent(quality)}` : base;
+export async function issueLessonStreamToken(lessonId, options = null, signalArg = undefined) {
+  const quality = typeof options === "string" ? options : options?.quality || null;
+  const renew = typeof options === "object" && options ? Boolean(options.renew) : false;
+  const signal =
+    signalArg !== undefined
+      ? signalArg
+      : typeof options === "object" && options
+        ? options.signal
+        : undefined;
+
+  const body = {};
+  if (quality) {
+    body.quality = quality;
+  }
+  if (renew) {
+    body.renew = true;
+  }
+
+  const response = await apiClient.post(`/stream/lessons/${lessonId}/token`, body, { signal });
+  return response.data;
 }
 
-export function getLessonSubtitleUrl(lessonId, lang) {
-  return `${apiBaseUrl}/stream/lessons/${lessonId}/subtitles/${lang}`;
+export function getLessonStreamUrl(lessonId, options = null) {
+  const quality = typeof options === "string" ? options : options?.quality || null;
+  const streamToken = typeof options === "object" && options ? options.streamToken : null;
+
+  const base = `${apiBaseUrl}/stream/lessons/${lessonId}`;
+  const params = new URLSearchParams();
+  if (quality) {
+    params.set("quality", quality);
+  }
+  if (streamToken) {
+    params.set("token", streamToken);
+  }
+  const queryString = params.toString();
+  return queryString ? `${base}?${queryString}` : base;
+}
+
+export function getLessonSubtitleUrl(lessonId, lang, streamToken = null) {
+  const base = `${apiBaseUrl}/stream/lessons/${lessonId}/subtitles/${lang}`;
+  if (!streamToken) {
+    return base;
+  }
+  return `${base}?token=${encodeURIComponent(streamToken)}`;
 }

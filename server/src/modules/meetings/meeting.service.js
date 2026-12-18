@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { env } from "../../config/env.js";
 import {
   DEFAULT_MEETING_PERMISSIONS,
   MEETING_ROLES,
@@ -406,14 +407,69 @@ export async function appendMeetingChatMessage({ meetingId, user, message }) {
     sentAt: new Date(),
   };
 
-  meeting.chatMessages.push(chatEntry);
-  if (meeting.chatMessages.length > MAX_CHAT_HISTORY) {
-    meeting.chatMessages = meeting.chatMessages.slice(-MAX_CHAT_HISTORY);
+  const updated = await Meeting.findOneAndUpdate(
+    { _id: meeting._id, status: { $ne: MEETING_STATUS.ENDED } },
+    {
+      $push: {
+        chatMessages: {
+          $each: [chatEntry],
+          $slice: -MAX_CHAT_HISTORY,
+        },
+      },
+    },
+    { returnDocument: "after", select: { chatMessages: { $slice: -1 } } }
+  );
+
+  if (!updated || updated.chatMessages.length === 0) {
+    throw new ApiError(410, "Cannot send messages in an ended meeting");
   }
 
-  await meeting.save();
-  const savedEntry = meeting.chatMessages[meeting.chatMessages.length - 1];
+  const savedEntry = updated.chatMessages[updated.chatMessages.length - 1];
   return serializeChatMessage(savedEntry);
+}
+
+export function buildIceServersConfig(userId, webrtcConfig = env.webrtc) {
+  const iceServers = [
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:stun1.l.google.com:19302" },
+  ];
+
+  const turnUrls = webrtcConfig?.turnUrls || [];
+  let turnConfigured = false;
+  const ttlSeconds = webrtcConfig?.turnCredentialTtlSeconds || 3600;
+
+  if (turnUrls.length > 0 && webrtcConfig?.turnSecret) {
+    const expiryTimestamp = Math.floor(Date.now() / 1000) + ttlSeconds;
+    const username = `${expiryTimestamp}:${userId.toString()}`;
+    const credential = crypto
+      .createHmac("sha1", webrtcConfig.turnSecret)
+      .update(username)
+      .digest("base64");
+
+    iceServers.push({
+      urls: turnUrls,
+      username,
+      credential,
+    });
+    turnConfigured = true;
+  } else if (
+    turnUrls.length > 0 &&
+    webrtcConfig?.turnStaticUsername &&
+    webrtcConfig?.turnStaticCredential
+  ) {
+    iceServers.push({
+      urls: turnUrls,
+      username: webrtcConfig.turnStaticUsername,
+      credential: webrtcConfig.turnStaticCredential,
+    });
+    turnConfigured = true;
+  }
+
+  return {
+    iceServers,
+    turnConfigured,
+    ttlSeconds,
+  };
 }
 
 export async function endMeeting({ meetingId, actorUserId }) {

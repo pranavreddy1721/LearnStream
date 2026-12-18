@@ -467,12 +467,37 @@ export function attachMeetingSocketServer(httpServer, options = {}) {
       return sendAck(ack, { ok: true, ...updatePayload });
     });
 
+const CHAT_RATE_LIMIT_WINDOW_MS = 10 * 1000;
+const CHAT_RATE_LIMIT_MAX_MESSAGES = 8;
+
+function checkSocketChatRateLimit(socket, now = Date.now()) {
+  const recent = Array.isArray(socket.data.chatTimestamps)
+    ? socket.data.chatTimestamps.filter((ts) => now - ts < CHAT_RATE_LIMIT_WINDOW_MS)
+    : [];
+
+  if (recent.length >= CHAT_RATE_LIMIT_MAX_MESSAGES) {
+    socket.data.chatTimestamps = recent;
+    return false;
+  }
+
+  recent.push(now);
+  socket.data.chatTimestamps = recent;
+  return true;
+}
+
     socket.on("chat:send", async (payload = {}, ack) => {
       try {
         const meetingId = socket.data.meetingId;
         const room = meetingId ? rooms.get(meetingId) : null;
         if (!room || !room.has(socket.id)) {
           return sendAck(ack, { ok: false, error: "Join a meeting first" });
+        }
+
+        if (!checkSocketChatRateLimit(socket)) {
+          return sendAck(ack, {
+            ok: false,
+            error: "You are sending chat messages too quickly. Please wait a few seconds.",
+          });
         }
 
         const savedMessage = await meetingService.appendMeetingChatMessage({

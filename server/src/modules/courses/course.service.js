@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { hasPlanAccess } from "../../config/plans.js";
+import { hasPlanAccess, isVideoQualityAllowed } from "../../config/plans.js";
 import { COURSE_CATEGORIES } from "../../constants/courses.js";
 import { Course } from "../../models/course.model.js";
 import { CourseProgress } from "../../models/courseProgress.model.js";
@@ -125,8 +125,10 @@ export async function getCourseDetails(slugOrId, userId = null) {
   ]);
 
   const effectivePlanCode = effectiveSub?.planCode || "free";
+  const maxAllowedQuality = effectiveSub?.plan?.limits?.maxQuality || "480p";
   const courseJson = course.toJSON();
   courseJson.hasAccess = hasPlanAccess(effectivePlanCode, course.requiredPlan || "free");
+  courseJson.maxAllowedQuality = maxAllowedQuality;
 
   const lessonProgressById = new Map();
   if (progressDoc) {
@@ -137,6 +139,12 @@ export async function getCourseDetails(slugOrId, userId = null) {
 
   const lessonsWithProgress = lessons.map((lesson) => {
     const item = lesson.toJSON();
+    if (Array.isArray(item.videoSources)) {
+      item.videoSources = item.videoSources.map((source) => ({
+        ...source,
+        allowed: isVideoQualityAllowed(source.quality, maxAllowedQuality),
+      }));
+    }
     const entry = lessonProgressById.get(lesson._id.toString());
     item.progress = entry
       ? {

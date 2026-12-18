@@ -65,16 +65,19 @@ SMTP_FROM=LearnStream <your_gmail_address@gmail.com>
 ## Optional Integrations
 
 - **Razorpay Test Mode:** Set `RAZORPAY_KEY_ID` (`rzp_test_*` only), `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET` in `server/.env`.
+- **Persistent Object Storage (Cloudflare R2 / AWS S3):** Set `MEDIA_STORAGE_PROVIDER=r2` (or `s3`) along with `S3_BUCKET`, `S3_REGION`, `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, and `S3_SECRET_ACCESS_KEY` (defaults to local `server/assets/` fallback). See [Media & WebRTC Architecture](docs/MEDIA_AND_WEBRTC_ARCHITECTURE.md).
+- **WebRTC TURN Relay Delivery:** Set `TURN_URLS` and `TURN_SECRET` (or static credentials) in `server/.env` so `/api/v1/meetings/:meetingId/ice-servers` issues ephemeral TURN credentials to authenticated meeting participants.
 - **Multilingual Comment Translation:** Set `TRANSLATION_PROVIDER=libretranslate`, `TRANSLATION_API_URL`, and optional `TRANSLATION_API_KEY` in `server/.env` (defaults to `"none"`).
-- **WebRTC ICE / TURN Servers:** Optionally set `VITE_WEBRTC_ICE_SERVERS` JSON in `client/.env` (defaults to public Google STUN servers).
 
-## Deployment
+## Deployment & Security
 
-See [Deployment Guide](docs/DEPLOYMENT.md) for Vercel, Render, MongoDB Atlas, Gmail SMTP, and Razorpay webhook environment variables.
+- [Deployment Guide](docs/DEPLOYMENT.md) — Cloudflare Pages, Render, MongoDB Atlas, Brevo/Resend, Razorpay, R2/S3, and TURN environment setup.
+- [Security & Credential Rotation Runbook](docs/SECURITY_AND_ROTATION.md) — Credential rotation checklist and `git filter-repo` cleanup procedure.
 
 ## Verification Commands
 
 - Server ESLint: `npm --prefix server run lint`
 - Client ESLint: `npm --prefix client run lint`
+- Client Unit Tests: `npm --prefix client test`
 - Frontend Production Build: `npm --prefix client run build`
 - Backend Unit & Integration Tests: `npm --prefix server test`

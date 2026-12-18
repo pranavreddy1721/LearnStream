@@ -9,7 +9,10 @@ export async function seedSubscriptionPlans() {
     if (!existing) {
       await SubscriptionPlan.create(plan);
       createdCount += 1;
-    } else if (existing.limits?.dailyDownloads === undefined) {
+    } else if (
+      existing.limits?.dailyDownloads === undefined ||
+      existing.limits?.monthlyDownloads === undefined
+    ) {
       existing.limits = plan.limits;
       existing.features = plan.features;
       await existing.save();

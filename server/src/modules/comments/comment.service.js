@@ -24,6 +24,22 @@ import {
   extractResolvedMentions,
 } from "./moderation.utils.js";
 
+const commentCreateLocksByUser = new Map();
+
+async function withUserCommentCreateLock(userId, task) {
+  const key = userId.toString();
+  const previous = commentCreateLocksByUser.get(key) || Promise.resolve();
+  const next = previous.catch(() => {}).then(task);
+  commentCreateLocksByUser.set(key, next);
+  try {
+    return await next;
+  } finally {
+    if (commentCreateLocksByUser.get(key) === next) {
+      commentCreateLocksByUser.delete(key);
+    }
+  }
+}
+
 function toIdString(value) {
   if (!value) return "";
   if (typeof value === "string") return value;
@@ -337,8 +353,6 @@ export function createCommentService(options = {}) {
     validateContentModeration(content);
 
     const normalizedContentHash = computeNormalizedContentHash(content);
-    await enforceAntiSpamGuards(user._id, course._id, normalizedContentHash);
-
     let parentComment = null;
     let rootCommentId = null;
 
@@ -362,21 +376,25 @@ export function createCommentService(options = {}) {
 
     const mentions = await extractResolvedMentions(content);
 
-    const created = await Comment.create({
-      courseId: course._id,
-      lessonId: lesson ? lesson._id : null,
-      parentCommentId: parentComment ? parentComment._id : null,
-      rootCommentId,
-      authorId: user._id,
-      authorSnapshot: {
-        name: user.name,
-        avatarUrl: user.avatarUrl || null,
-        role: user.role || USER_ROLES.LEARNER,
-      },
-      authorLocation: authorLocation || null,
-      content,
-      normalizedContentHash,
-      mentions,
+    const created = await withUserCommentCreateLock(user._id, async () => {
+      await enforceAntiSpamGuards(user._id, course._id, normalizedContentHash);
+
+      return Comment.create({
+        courseId: course._id,
+        lessonId: lesson ? lesson._id : null,
+        parentCommentId: parentComment ? parentComment._id : null,
+        rootCommentId,
+        authorId: user._id,
+        authorSnapshot: {
+          name: user.name,
+          avatarUrl: user.avatarUrl || null,
+          role: user.role || USER_ROLES.LEARNER,
+        },
+        authorLocation: authorLocation || null,
+        content,
+        normalizedContentHash,
+        mentions,
+      });
     });
 
     if (rootCommentId) {

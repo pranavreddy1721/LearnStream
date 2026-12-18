@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { env } from "../config/env.js";
 
 function normalizeIp(rawIp) {
   if (!rawIp || typeof rawIp !== "string") {
@@ -50,11 +51,18 @@ function parseOs(userAgent) {
   return "Unknown";
 }
 
-function deriveApproximateLocation(req, ipAddress) {
-  const city = req.get("x-vercel-ip-city")?.trim();
-  const country = req.get("x-vercel-ip-country")?.trim() || req.get("cf-ipcountry")?.trim();
+export function deriveApproximateLocation(req, ipAddress, geoProvider = env.geoHeaderProvider) {
+  let city = "";
+  let country = "";
 
-  if (city && country) {
+  if (geoProvider === "vercel") {
+    city = req.get("x-vercel-ip-city")?.trim() || "";
+    country = req.get("x-vercel-ip-country")?.trim() || "";
+  } else if (geoProvider === "cloudflare") {
+    country = req.get("cf-ipcountry")?.trim() || "";
+  }
+
+  if (city && country && country !== "XX") {
     return `${city}, ${country}`.slice(0, 80);
   }
 

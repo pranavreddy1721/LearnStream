@@ -7,6 +7,21 @@ import { env } from "./config/env.js";
 import { errorHandler, notFoundHandler } from "./middlewares/error.middleware.js";
 import { createApiV1Router } from "./routes/index.js";
 
+function sanitizeLogUrl(rawUrl) {
+  if (!rawUrl || !rawUrl.includes("?")) {
+    return rawUrl;
+  }
+
+  const [pathname, query] = rawUrl.split("?", 2);
+  const sanitizedQuery = query.replace(
+    /(^|&)(token|downloadToken)=([^&]*)/gi,
+    "$1$2=[REDACTED]"
+  );
+  return `${pathname}?${sanitizedQuery}`;
+}
+
+morgan.token("sanitized-url", (req) => sanitizeLogUrl(req.originalUrl || req.url));
+
 export function createApp(options = {}) {
   const app = express();
   app.set("trust proxy", env.trustProxy);
@@ -24,7 +39,7 @@ export function createApp(options = {}) {
   );
 
   if (env.nodeEnv !== "test") {
-    app.use(morgan("dev"));
+    app.use(morgan(":method :sanitized-url :status :response-time ms - :res[content-length]"));
   }
 
   app.use(

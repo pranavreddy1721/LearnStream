@@ -8,6 +8,7 @@ process.env.JWT_ACCESS_SECRET = "test_access_secret_at_least_32_characters_long_
 process.env.JWT_REFRESH_SECRET = "test_refresh_secret_at_least_32_characters_long_2";
 process.env.MAIL_TRANSPORT = "json";
 process.env.TRANSLATION_PROVIDER = "none";
+process.env.GEO_HEADER_PROVIDER = "vercel";
 
 const { createApp } = await import("../../src/app.js");
 const { connectDB, disconnectDB } = await import("../../src/config/db.js");

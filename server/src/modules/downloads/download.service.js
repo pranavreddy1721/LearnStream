@@ -1,12 +1,15 @@
-import fs from "node:fs";
 import mongoose from "mongoose";
 import { DOWNLOAD_STATUS } from "../../config/plans.js";
 import { DownloadQuota } from "../../models/downloadQuota.model.js";
 import { DownloadRecord } from "../../models/downloadRecord.model.js";
+import { MonthlyDownloadQuota } from "../../models/monthlyDownloadQuota.model.js";
+import { createMediaStorageService } from "../../services/storage.service.js";
 import { ApiError } from "../../utils/ApiError.js";
 import { signDownloadToken, verifyDownloadToken } from "../../utils/token.js";
 import { getLessonVideoAsset } from "../streaming/streaming.service.js";
 import { resolveEffectiveSubscription } from "../subscriptions/subscription.service.js";
+
+const mediaStorage = createMediaStorageService();
 
 export function getUtcDayInfo(referenceDate = new Date()) {
   const dayKey = referenceDate.toISOString().slice(0, 10);
@@ -28,6 +31,18 @@ export function getUtcDayInfo(referenceDate = new Date()) {
   };
 }
 
+export function getUtcMonthInfo(referenceDate = new Date()) {
+  const monthKey = referenceDate.toISOString().slice(0, 7);
+  const nextUtcMonth = new Date(
+    Date.UTC(referenceDate.getUTCFullYear(), referenceDate.getUTCMonth() + 1, 1, 0, 0, 0)
+  );
+
+  return {
+    monthKey,
+    monthResetsAt: nextUtcMonth.toISOString(),
+  };
+}
+
 function buildSafeFileName(lesson) {
   const slugPart = (lesson.slug || "lesson").replace(/[^a-z0-9-_]/gi, "-");
   return `learnstream-${slugPart}.mp4`;
@@ -36,11 +51,19 @@ function buildSafeFileName(lesson) {
 export async function getUserDownloadQuota(userId, now = new Date()) {
   const effectiveSub = await resolveEffectiveSubscription(userId);
   const { dayKey, timezone, resetsAt } = getUtcDayInfo(now);
+  const { monthKey, monthResetsAt } = getUtcMonthInfo(now);
   const dailyLimit = effectiveSub.plan?.limits?.dailyDownloads ?? 1;
+  const monthlyLimit = effectiveSub.plan?.limits?.monthlyDownloads ?? dailyLimit * 30;
 
-  const quotaDoc = await DownloadQuota.findOne({ userId, dayKey });
+  const [quotaDoc, monthlyQuotaDoc] = await Promise.all([
+    DownloadQuota.findOne({ userId, dayKey }),
+    MonthlyDownloadQuota.findOne({ userId, monthKey }),
+  ]);
+
   const usedToday = quotaDoc?.count || 0;
   const remainingToday = Math.max(0, dailyLimit - usedToday);
+  const usedThisMonth = monthlyQuotaDoc?.count || 0;
+  const remainingThisMonth = Math.max(0, monthlyLimit - usedThisMonth);
 
   return {
     planCode: effectiveSub.planCode,
@@ -48,9 +71,14 @@ export async function getUserDownloadQuota(userId, now = new Date()) {
     dailyLimit,
     usedToday,
     remainingToday,
+    monthlyLimit,
+    usedThisMonth,
+    remainingThisMonth,
     dayKey,
+    monthKey,
     timezone,
     resetsAt,
+    monthResetsAt,
   };
 }
 
@@ -58,7 +86,9 @@ export async function requestLessonDownload({ user, lessonId, now = new Date() }
   const { lesson, fileSize } = await getLessonVideoAsset(lessonId, user._id);
   const effectiveSub = await resolveEffectiveSubscription(user._id);
   const dailyLimit = effectiveSub.plan?.limits?.dailyDownloads ?? 1;
+  const monthlyLimit = effectiveSub.plan?.limits?.monthlyDownloads ?? dailyLimit * 30;
   const { dayKey, timezone, resetsAt } = getUtcDayInfo(now);
+  const { monthKey, monthResetsAt } = getUtcMonthInfo(now);
   const fileName = buildSafeFileName(lesson);
 
   const existingRecord = await DownloadRecord.findOne({
@@ -108,22 +138,43 @@ export async function requestLessonDownload({ user, lessonId, now = new Date() }
     record = retried;
     isRetry = true;
   } else {
-    await DownloadQuota.findOneAndUpdate(
-      { userId: user._id, dayKey },
-      { $setOnInsert: { userId: user._id, dayKey, count: 0 } },
-      { upsert: true }
-    );
+    await Promise.all([
+      DownloadQuota.findOneAndUpdate(
+        { userId: user._id, dayKey },
+        { $setOnInsert: { userId: user._id, dayKey, count: 0 } },
+        { upsert: true }
+      ),
+      MonthlyDownloadQuota.findOneAndUpdate(
+        { userId: user._id, monthKey },
+        { $setOnInsert: { userId: user._id, monthKey, count: 0 } },
+        { upsert: true }
+      ),
+    ]);
 
-    const claimedQuota = await DownloadQuota.findOneAndUpdate(
+    const claimedDailyQuota = await DownloadQuota.findOneAndUpdate(
       { userId: user._id, dayKey, count: { $lt: dailyLimit } },
       { $inc: { count: 1 } },
       { returnDocument: "after" }
     );
 
-    if (!claimedQuota) {
+    if (!claimedDailyQuota) {
       throw new ApiError(
         429,
         `Daily download limit (${dailyLimit}) reached for your ${effectiveSub.plan.name} plan. Resets at 00:00 UTC.`
+      );
+    }
+
+    const claimedMonthlyQuota = await MonthlyDownloadQuota.findOneAndUpdate(
+      { userId: user._id, monthKey, count: { $lt: monthlyLimit } },
+      { $inc: { count: 1 } },
+      { returnDocument: "after" }
+    );
+
+    if (!claimedMonthlyQuota) {
+      await DownloadQuota.updateOne({ userId: user._id, dayKey }, { $inc: { count: -1 } });
+      throw new ApiError(
+        429,
+        `Monthly download limit (${monthlyLimit}) reached for your ${effectiveSub.plan.name} plan. Resets on the 1st at 00:00 UTC.`
       );
     }
 
@@ -139,7 +190,10 @@ export async function requestLessonDownload({ user, lessonId, now = new Date() }
         fileSizeBytes: fileSize,
       });
     } catch (error) {
-      await DownloadQuota.updateOne({ userId: user._id, dayKey }, { $inc: { count: -1 } });
+      await Promise.all([
+        DownloadQuota.updateOne({ userId: user._id, dayKey }, { $inc: { count: -1 } }),
+        MonthlyDownloadQuota.updateOne({ userId: user._id, monthKey }, { $inc: { count: -1 } }),
+      ]);
       if (error?.code === 11000) {
         throw new ApiError(409, "Download already in progress or already completed today");
       }
@@ -161,6 +215,7 @@ export async function requestLessonDownload({ user, lessonId, now = new Date() }
       ...quota,
       timezone,
       resetsAt,
+      monthResetsAt,
     },
   };
 }
@@ -226,7 +281,10 @@ export async function prepareAuthorizedDownloadFile({ user, downloadId, download
     throw new ApiError(409, "This download is not ready for streaming");
   }
 
-  const stream = fs.createReadStream(asset.filePath);
+  const { stream } = await mediaStorage.getObjectStream({
+    category: "videos",
+    assetKey: asset.assetKey,
+  });
 
   async function markCompleted() {
     await DownloadRecord.updateOne(

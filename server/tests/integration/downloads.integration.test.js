@@ -18,6 +18,9 @@ const { Course } = await import("../../src/models/course.model.js");
 const { CourseProgress } = await import("../../src/models/courseProgress.model.js");
 const { DownloadQuota } = await import("../../src/models/downloadQuota.model.js");
 const { DownloadRecord } = await import("../../src/models/downloadRecord.model.js");
+const { MonthlyDownloadQuota } = await import(
+  "../../src/models/monthlyDownloadQuota.model.js"
+);
 const { Invoice } = await import("../../src/models/invoice.model.js");
 const { Lesson } = await import("../../src/models/lesson.model.js");
 const { OtpToken } = await import("../../src/models/otpToken.model.js");
@@ -50,6 +53,7 @@ async function clearAllDownloadTestCollections() {
     Lesson.deleteMany({}),
     CourseProgress.deleteMany({}),
     DownloadQuota.deleteMany({}),
+    MonthlyDownloadQuota.deleteMany({}),
     DownloadRecord.deleteMany({}),
     SubscriptionPlan.deleteMany({}),
     UserSubscription.deleteMany({}),
@@ -67,6 +71,7 @@ before(async () => {
     Course.syncIndexes(),
     Lesson.syncIndexes(),
     DownloadQuota.syncIndexes(),
+    MonthlyDownloadQuota.syncIndexes(),
     DownloadRecord.syncIndexes(),
     SubscriptionPlan.syncIndexes(),
     UserSubscription.syncIndexes(),
@@ -481,6 +486,66 @@ describe("Module 4: Controlled Video Downloads API", () => {
       }
     );
     assert.equal(expiredBronzeReq.status, 403);
+  });
+
+  it("enforces monthly download quotas safely under concurrent bursts", async () => {
+    const freeLessons = await getCourseLessons("full-stack-mern-architecture");
+    const extraLessons = await Lesson.insertMany([
+      {
+        courseId: freeLessons[0].courseId,
+        title: "Monthly Cap Lesson A",
+        slug: "monthly-cap-lesson-a",
+        order: 50,
+        durationSeconds: 30,
+        videoAssetKey: "sample-mern-intro.mp4",
+      },
+      {
+        courseId: freeLessons[0].courseId,
+        title: "Monthly Cap Lesson B",
+        slug: "monthly-cap-lesson-b",
+        order: 51,
+        durationSeconds: 30,
+        videoAssetKey: "sample-mern-intro.mp4",
+      },
+      {
+        courseId: freeLessons[0].courseId,
+        title: "Monthly Cap Lesson C",
+        slug: "monthly-cap-lesson-c",
+        order: 52,
+        durationSeconds: 30,
+        videoAssetKey: "sample-mern-intro.mp4",
+      },
+    ]);
+
+    // Configure Free plan with higher dailyDownloads but monthlyDownloads: 2 to test monthly cap isolation
+    await SubscriptionPlan.updateOne(
+      { code: "free" },
+      { $set: { "limits.dailyDownloads": 10, "limits.monthlyDownloads": 2 } }
+    );
+
+    const { accessToken } = await createUser("monthly-cap@example.com", { planCode: "free" });
+
+    // Send 3 concurrent download requests for 3 distinct lessons -> at most 2 can succeed
+    const responses = await Promise.all(
+      extraLessons.map((lesson) =>
+        fetch(`${baseUrl}/api/v1/downloads/lessons/${lesson._id}/request`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${accessToken}` },
+        })
+      )
+    );
+
+    const statuses = responses.map((r) => r.status).sort();
+    assert.deepEqual(statuses, [201, 201, 429]);
+
+    const quotaRes = await fetch(`${baseUrl}/api/v1/downloads/quota`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    const quotaJson = await quotaRes.json();
+    assert.equal(quotaRes.status, 200);
+    assert.equal(quotaJson.data.quota.monthlyLimit, 2);
+    assert.equal(quotaJson.data.quota.usedThisMonth, 2);
+    assert.equal(quotaJson.data.quota.remainingThisMonth, 0);
   });
 });
 

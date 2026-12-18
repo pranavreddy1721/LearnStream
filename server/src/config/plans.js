@@ -133,3 +133,36 @@ export function getPlanTierRank(planCode) {
 export function hasPlanAccess(userPlanCode, requiredPlanCode = "free") {
   return getPlanTierRank(userPlanCode) >= getPlanTierRank(requiredPlanCode);
 }
+
+const QUALITY_RANK = Object.freeze({
+  "360p": 360,
+  "480p": 480,
+  "720p": 720,
+  "1080p": 1080,
+  "1440p": 1440,
+  "4k": 2160,
+  "2160p": 2160,
+});
+
+export function getVideoQualityRank(quality) {
+  if (!quality) {
+    return null;
+  }
+
+  const normalized = String(quality).trim().toLowerCase();
+  if (QUALITY_RANK[normalized] !== undefined) {
+    return QUALITY_RANK[normalized];
+  }
+
+  const numericMatch = /^(\d{3,4})p$/.exec(normalized);
+  return numericMatch ? Number(numericMatch[1]) : null;
+}
+
+export function isVideoQualityAllowed(requestedQuality, maxAllowedQuality = "480p") {
+  const maxRank = getVideoQualityRank(maxAllowedQuality);
+  const requestedRank = getVideoQualityRank(requestedQuality);
+  if (maxRank === null || requestedRank === null) {
+    return false;
+  }
+  return requestedRank <= maxRank;
+}

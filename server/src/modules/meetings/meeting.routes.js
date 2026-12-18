@@ -27,6 +27,7 @@ export function createMeetingRouter(options = {}) {
     meetingController.createMeeting
   );
   router.get("/:meetingId", meetingController.getMeetingDetails);
+  router.get("/:meetingId/ice-servers", meetingController.getMeetingIceServers);
   router.patch(
     "/:meetingId/settings",
     meetingLimiter,

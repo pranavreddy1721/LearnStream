@@ -94,6 +94,10 @@ export function DownloadsPage() {
   const dailyLimit = quota?.dailyLimit ?? 1;
   const usedToday = quota?.usedToday ?? 0;
   const quotaPercent = dailyLimit > 0 ? Math.min(100, Math.round((usedToday / dailyLimit) * 100)) : 0;
+  const monthlyLimit = quota?.monthlyLimit ?? dailyLimit * 30;
+  const usedThisMonth = quota?.usedThisMonth ?? 0;
+  const monthlyQuotaPercent =
+    monthlyLimit > 0 ? Math.min(100, Math.round((usedThisMonth / monthlyLimit) * 100)) : 0;
 
   return (
     <section className="space-y-6">
@@ -152,18 +156,37 @@ export function DownloadsPage() {
               ) : null}
             </div>
 
-            <div className="mt-4 space-y-1.5">
-              <div className="h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
-                <div
-                  className={`h-full rounded-full transition-all ${
-                    quota?.remainingToday === 0 ? "bg-amber-500" : "bg-indigo-600 dark:bg-indigo-500"
-                  }`}
-                  style={{ width: `${quotaPercent}%` }}
-                />
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <div className="h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      quota?.remainingToday === 0 ? "bg-amber-500" : "bg-indigo-600 dark:bg-indigo-500"
+                    }`}
+                    style={{ width: `${quotaPercent}%` }}
+                  />
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Daily: {usedToday} of {dailyLimit} used today
+                </p>
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {usedToday} of {dailyLimit} used today
-              </p>
+
+              <div className="space-y-1.5">
+                <div className="h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      quota?.remainingThisMonth === 0
+                        ? "bg-amber-500"
+                        : "bg-emerald-600 dark:bg-emerald-500"
+                    }`}
+                    style={{ width: `${monthlyQuotaPercent}%` }}
+                  />
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Monthly ({quota?.monthKey || "UTC"}): {usedThisMonth} of {monthlyLimit} used (
+                  {quota?.remainingThisMonth ?? Math.max(0, monthlyLimit - usedThisMonth)} left)
+                </p>
+              </div>
             </div>
           </Card>
 

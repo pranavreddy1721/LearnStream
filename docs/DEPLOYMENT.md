@@ -23,14 +23,16 @@ This guide covers deploying LearnStream with:
 | `NODE_ENV` | Runtime mode | `production` |
 | `PORT` | HTTP listening port | Provided by host (`10000` on Render) |
 | `MONGO_URI` | MongoDB Atlas SRV connection string | `mongodb+srv://...` |
-| `CLIENT_URL` | Primary deployed frontend origin (`https://` in production) | `https://learnstream.vercel.app` |
-| `CORS_ORIGINS` | Optional comma-separated extra allowed origins | `https://staging.learnstream.vercel.app` |
+| `CLIENT_URL` | Primary deployed frontend origin (`https://` in production) | `https://learnstream-czv.pages.dev` |
+| `CORS_ORIGINS` | Optional comma-separated extra allowed origins | `https://staging.learnstream.pages.dev` |
 | `TRUST_PROXY` | Reverse proxy hops (`1` behind Render/Cloudflare, `0` locally) | `1` (auto-defaults to `1` in `production`) |
-| `COOKIE_SAME_SITE` | Auth cookie policy (`none` required for cross-domain HTTPS Vercel -> Render) | `none` (auto-defaults to `none` when `NODE_ENV=production` & `https://` `CLIENT_URL`) |
+| `COOKIE_SAME_SITE` | Auth cookie policy (`none` required for cross-domain HTTPS -> Render) | `none` (auto-defaults to `none` when `NODE_ENV=production` & `https://` `CLIENT_URL`) |
+| `GEO_HEADER_PROVIDER` | Trusted CDN proxy geo header source (`none`, `cloudflare`, `vercel`) | `none` (set `cloudflare` only when traffic strictly arrives via Cloudflare) |
 | `JWT_ACCESS_SECRET` | Random secret (`>= 32` chars, distinct from refresh secret) | Set securely in Render dashboard |
 | `JWT_REFRESH_SECRET` | Random secret (`>= 32` chars, distinct from access secret) | Set securely in Render dashboard |
 | `JWT_ACCESS_EXPIRES_IN` | Access token lifetime | `15m` |
 | `JWT_REFRESH_EXPIRES_IN` | Refresh token lifetime | `7d` |
+| `STREAM_TOKEN_EXPIRES_IN` | Short-lived lesson/subtitle stream JWT lifetime | `10m` |
 | `BCRYPT_SALT_ROUNDS` | Password hash cost (`10`–`14`) | `12` |
 | `MAIL_TRANSPORT` | `"brevo"` / `"resend"` (HTTPS APIs, recommended on Render Free), `"smtp"` (local/SMTP hosts), or `"json"` (dev only) | `brevo` or `resend` |
 | `BREVO_API_KEY` | Required when `MAIL_TRANSPORT=brevo` | Set in Render dashboard |
@@ -46,9 +48,16 @@ This guide covers deploying LearnStream with:
 | `RAZORPAY_KEY_ID` | Razorpay **Test Mode** Key ID (`rzp_test_*` enforced by validator) | `rzp_test_...` |
 | `RAZORPAY_KEY_SECRET` | Razorpay Test Mode secret | Set in Render dashboard |
 | `RAZORPAY_WEBHOOK_SECRET` | Webhook secret from Razorpay Dashboard -> Webhooks | Set in Render dashboard |
-| `MEDIA_STORAGE_PROVIDER` | `"local"` (`server/assets/` fallback) or `"s3"` | `local` |
-| `S3_BUCKET` / `S3_REGION` | Required only when `MEDIA_STORAGE_PROVIDER=s3` | `learnstream-media` / `ap-south-1` |
-| `S3_ENDPOINT` / `S3_KEY_PREFIX` | Optional custom S3/R2 endpoint and key prefix | Optional |
+| `MEDIA_STORAGE_PROVIDER` | `"local"` (`server/assets/` fallback), `"s3"`, or `"r2"` | `r2` in production once bucket is populated |
+| `S3_BUCKET` / `S3_REGION` | Required when `MEDIA_STORAGE_PROVIDER=s3` or `r2` (`auto` for R2) | `learnstream-media` / `auto` |
+| `S3_ENDPOINT` / `S3_KEY_PREFIX` | Custom R2 S3-compatible endpoint (`https://<accountid>.r2.cloudflarestorage.com`) and object prefix | Required for R2 |
+| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | S3/R2 API Token credentials (required when `s3` or `r2`) | Set securely in Render dashboard |
+| `S3_FORCE_PATH_STYLE` | Set `true` for R2/MinIO path-style endpoints if needed | `false` |
+| `S3_SIGNED_URL_EXPIRES_SECONDS` | Presigned URL expiration window (`30`–`3600`) | `300` |
+| `TURN_URLS` | Comma-separated TURN/TURNS URLs issued by `/meetings/:meetingId/ice-servers` | `turn:turn.yourdomain.com:3478,turns:turn.yourdomain.com:5349` |
+| `TURN_SECRET` | HMAC-SHA1 ephemeral TURN secret (never put in client bundle) | Set securely in Render dashboard |
+| `TURN_STATIC_USERNAME` / `TURN_STATIC_CREDENTIAL` | Optional static TURN credentials when `TURN_SECRET` is unset | Set securely in Render dashboard |
+| `TURN_CREDENTIAL_TTL_SECONDS` | Ephemeral TURN credential TTL in seconds (`60`–`86400`) | `3600` |
 | `TRANSLATION_PROVIDER` | `"none"` or `"libretranslate"` | `none` (or `libretranslate` with HTTPS URL) |
 | `TRANSLATION_API_URL` | Required only when `TRANSLATION_PROVIDER=libretranslate` | `https://your-libretranslate-host/translate` |
 | `TRANSLATION_API_KEY` | Optional API key for LibreTranslate | Optional |
@@ -61,7 +70,9 @@ This guide covers deploying LearnStream with:
 2. **Root Directory:** `client`
 3. **Build Command:** `npm run build`
 4. **Output Directory:** `dist`
-5. **SPA Routing:** Included in `client/vercel.json` (rewrites routes cleanly to `/index.html` and adds `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` headers).
+5. **SPA Routing & Security Headers:**
+   - **Vercel:** Included in `client/vercel.json`.
+   - **Cloudflare Pages:** Leave `dist` as the build output directory with no `404.html` file so Cloudflare Pages automatically serves `index.html` fallback for SPA routes; `client/public/_headers` enforces `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, and `Content-Security-Policy` (configured for external `/theme-init.js`, Razorpay checkout & iframe, Render HTTPS/WSS, and S3/R2 media).
 
 ### Required Frontend Environment Variables
 

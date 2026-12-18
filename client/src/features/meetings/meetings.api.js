@@ -15,6 +15,11 @@ export async function fetchMeetingDetails(meetingId, signal) {
   return response.data;
 }
 
+export async function fetchMeetingIceServers(meetingId, signal) {
+  const response = await apiClient.get(`/meetings/${meetingId}/ice-servers`, { signal });
+  return response.data;
+}
+
 export async function updateMeetingSettings(meetingId, payload) {
   const response = await apiClient.patch(`/meetings/${meetingId}/settings`, payload);
   return response.data;

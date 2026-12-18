@@ -12,6 +12,8 @@ const AUTH_FOCUSED_PATHS = new Set([
   "/register",
   "/verify-email",
   "/verify-login-otp",
+  "/forgot-password",
+  "/reset-password",
 ]);
 
 export function MainLayout({ children }) {
@@ -46,7 +48,7 @@ export function MainLayout({ children }) {
 
   if (isAuthPage) {
     return (
-      <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900 transition-colors duration-150 dark:bg-[#090d16] dark:text-slate-100">
+      <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900 dark:bg-[#090d16] dark:text-slate-100">
         <Topbar minimal subscription={effectiveSubscription} />
         <main className="mx-auto w-full min-w-0 max-w-7xl flex-1 px-4 py-8 sm:px-6 lg:px-8">
           {children}
@@ -59,7 +61,7 @@ export function MainLayout({ children }) {
   }
 
   return (
-    <div className="flex min-h-screen bg-slate-50 text-slate-900 transition-colors duration-150 dark:bg-[#090d16] dark:text-slate-100">
+    <div className="flex min-h-screen bg-slate-50 text-slate-900 dark:bg-[#090d16] dark:text-slate-100">
       <Sidebar
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}

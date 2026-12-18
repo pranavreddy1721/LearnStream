@@ -57,6 +57,19 @@ export function signLoginChallengeToken(user, deviceFingerprint) {
   );
 }
 
+export function signStreamToken(user, lessonId) {
+  return jwt.sign(
+    {
+      sub: user._id.toString(),
+      tokenType: "stream",
+      lessonId: lessonId.toString(),
+      tokenVersion: user.tokenVersion ?? 0,
+    },
+    env.jwtAccessSecret,
+    { expiresIn: env.streamTokenExpiresIn || "10m" }
+  );
+}
+
 export function signDownloadToken(user, downloadId, lessonId) {
   return jwt.sign(
     {
@@ -99,6 +112,14 @@ export function verifyDownloadToken(token) {
   const decoded = jwt.verify(token, env.jwtAccessSecret);
   if (decoded.tokenType !== "download" || !decoded.downloadId || !decoded.lessonId) {
     throw new jwt.JsonWebTokenError("Invalid download token");
+  }
+  return decoded;
+}
+
+export function verifyStreamToken(token) {
+  const decoded = jwt.verify(token, env.jwtAccessSecret);
+  if (decoded.tokenType !== "stream" || !decoded.lessonId) {
+    throw new jwt.JsonWebTokenError("Invalid stream token payload");
   }
   return decoded;
 }

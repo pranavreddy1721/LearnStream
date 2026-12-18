@@ -1,13 +1,41 @@
-import fs from "node:fs";
+import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
+import { env } from "../../config/env.js";
+import { isVideoQualityAllowed } from "../../config/plans.js";
 import { SUBTITLE_LANGUAGES } from "../../constants/courses.js";
 import { Course } from "../../models/course.model.js";
 import { Lesson } from "../../models/lesson.model.js";
 import { createMediaStorageService } from "../../services/storage.service.js";
 import { ApiError } from "../../utils/ApiError.js";
+import { signStreamToken } from "../../utils/token.js";
 import { ensureSubscriptionAccess } from "../subscriptions/subscription.service.js";
 
 const mediaStorage = createMediaStorageService();
+
+function selectLessonAssetKey(lesson, quality, maxAllowedQuality = null) {
+  if (!quality) {
+    return lesson.videoAssetKey;
+  }
+
+  const normalizedQuality = String(quality).trim().toLowerCase();
+  const matchedSource = (lesson.videoSources || []).find(
+    (source) => source.quality === normalizedQuality
+  );
+  if (!matchedSource) {
+    throw new ApiError(404, "Requested video quality source is not available");
+  }
+
+  if (maxAllowedQuality && !isVideoQualityAllowed(matchedSource.quality, maxAllowedQuality)) {
+    throw new ApiError(
+      403,
+      `Streaming in ${matchedSource.quality.toUpperCase()} requires a higher subscription plan (current limit: ${String(
+        maxAllowedQuality
+      ).toUpperCase()})`
+    );
+  }
+
+  return matchedSource.assetKey;
+}
 
 async function getPublishedLesson(lessonId, userId = null) {
   if (!mongoose.isValidObjectId(lessonId)) {
@@ -26,39 +54,58 @@ async function getPublishedLesson(lessonId, userId = null) {
     throw new ApiError(404, "Lesson not found");
   }
 
+  let effectiveSubscription = null;
   if (userId) {
-    await ensureSubscriptionAccess(userId, course.requiredPlan || "free");
+    effectiveSubscription = await ensureSubscriptionAccess(userId, course.requiredPlan || "free");
   }
 
-  return lesson;
+  return {
+    lesson,
+    effectiveSubscription,
+  };
+}
+
+export async function createLessonStreamToken(
+  lessonId,
+  user,
+  quality = null,
+  { renew = false } = {}
+) {
+  const { lesson, effectiveSubscription } = await getPublishedLesson(lessonId, user._id);
+  const maxQuality = effectiveSubscription?.plan?.limits?.maxQuality || "480p";
+
+  // Verify requested quality existence & entitlement eagerly when specified
+  selectLessonAssetKey(lesson, quality, maxQuality);
+
+  const token = signStreamToken(user, lesson._id);
+  const decoded = jwt.decode(token);
+
+  return {
+    token,
+    tokenType: "stream",
+    lessonId: lesson._id.toString(),
+    expiresIn: env.streamTokenExpiresIn,
+    expiresAt: decoded?.exp ? new Date(decoded.exp * 1000).toISOString() : null,
+    maxQuality,
+    renewed: Boolean(renew),
+  };
 }
 
 export async function getLessonVideoAsset(lessonId, userId = null, quality = null) {
-  const lesson = await getPublishedLesson(lessonId, userId);
+  const { lesson, effectiveSubscription } = await getPublishedLesson(lessonId, userId);
+  const maxQuality = userId ? effectiveSubscription?.plan?.limits?.maxQuality || "480p" : null;
+  const selectedAssetKey = selectLessonAssetKey(lesson, quality, maxQuality);
 
-  let selectedAssetKey = lesson.videoAssetKey;
-  if (quality) {
-    const normalizedQuality = String(quality).trim().toLowerCase();
-    const matchedSource = (lesson.videoSources || []).find(
-      (source) => source.quality === normalizedQuality
-    );
-    if (!matchedSource) {
-      throw new ApiError(404, "Requested video quality source is not available");
-    }
-    selectedAssetKey = matchedSource.assetKey;
-  }
+  const metadata = await mediaStorage.getObjectMetadata({
+    category: "videos",
+    assetKey: selectedAssetKey,
+  });
 
-  const filePath = mediaStorage.resolveLocalAsset("videos", selectedAssetKey);
-
-  if (!fs.existsSync(filePath)) {
-    throw new ApiError(404, "Video file not found");
-  }
-
-  const stat = fs.statSync(filePath);
   return {
     lesson,
-    filePath,
-    fileSize: stat.size,
+    assetKey: selectedAssetKey,
+    filePath: metadata.filePath || null,
+    fileSize: metadata.fileSize,
   };
 }
 
@@ -68,47 +115,15 @@ export async function prepareLessonVideoStream(
   userId = null,
   quality = null
 ) {
-  const { filePath, fileSize } = await getLessonVideoAsset(lessonId, userId, quality);
+  const { lesson, effectiveSubscription } = await getPublishedLesson(lessonId, userId);
+  const maxQuality = userId ? effectiveSubscription?.plan?.limits?.maxQuality || "480p" : null;
+  const selectedAssetKey = selectLessonAssetKey(lesson, quality, maxQuality);
 
-  if (!rangeHeader) {
-    return {
-      statusCode: 200,
-      headers: {
-        "Content-Length": fileSize,
-        "Content-Type": "video/mp4",
-        "Accept-Ranges": "bytes",
-        "Cache-Control": "private, max-age=300",
-      },
-      stream: fs.createReadStream(filePath),
-    };
-  }
-
-  const match = /^bytes=(\d+)-(\d*)$/.exec(String(rangeHeader).trim());
-  if (!match) {
-    throw new ApiError(416, "Invalid Range header");
-  }
-
-  const start = Number(match[1]);
-  const requestedEnd = match[2] ? Number(match[2]) : fileSize - 1;
-  const end = Math.min(requestedEnd, fileSize - 1);
-
-  if (!Number.isInteger(start) || !Number.isInteger(end) || start >= fileSize || start > end) {
-    throw new ApiError(416, "Requested range not satisfiable");
-  }
-
-  const chunkSize = end - start + 1;
-
-  return {
-    statusCode: 206,
-    headers: {
-      "Content-Range": `bytes ${start}-${end}/${fileSize}`,
-      "Accept-Ranges": "bytes",
-      "Content-Length": chunkSize,
-      "Content-Type": "video/mp4",
-      "Cache-Control": "private, max-age=300",
-    },
-    stream: fs.createReadStream(filePath, { start, end }),
-  };
+  return mediaStorage.getObjectStream({
+    category: "videos",
+    assetKey: selectedAssetKey,
+    rangeHeader,
+  });
 }
 
 export async function getLessonSubtitleContent(lessonId, lang, userId = null) {
@@ -116,16 +131,14 @@ export async function getLessonSubtitleContent(lessonId, lang, userId = null) {
     throw new ApiError(400, "Unsupported subtitle language");
   }
 
-  const lesson = await getPublishedLesson(lessonId, userId);
+  const { lesson } = await getPublishedLesson(lessonId, userId);
   const track = lesson.subtitles.find((item) => item.lang === lang);
   if (!track) {
     throw new ApiError(404, "Subtitle track not found");
   }
 
-  const filePath = mediaStorage.resolveLocalAsset("subtitles", track.assetKey);
-  if (!fs.existsSync(filePath)) {
-    throw new ApiError(404, "Subtitle file not found");
-  }
-
-  return fs.promises.readFile(filePath, "utf8");
+  return mediaStorage.readTextObject({
+    category: "subtitles",
+    assetKey: track.assetKey,
+  });
 }

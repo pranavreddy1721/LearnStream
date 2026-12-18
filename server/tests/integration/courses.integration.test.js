@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
+import jwt from "jsonwebtoken";
 
 process.env.NODE_ENV = "test";
 process.env.MONGO_URI = "mongodb://127.0.0.1:27017/learnstream_test_courses";
@@ -15,6 +16,7 @@ const { CourseProgress } = await import("../../src/models/courseProgress.model.j
 const { Lesson } = await import("../../src/models/lesson.model.js");
 const { OtpToken } = await import("../../src/models/otpToken.model.js");
 const { User } = await import("../../src/models/user.model.js");
+const { UserSubscription } = await import("../../src/models/userSubscription.model.js");
 const { seedSampleCourses } = await import("../../src/modules/courses/course.seed.js");
 
 function extractOtpFromMail(mail) {
@@ -29,6 +31,7 @@ async function clearCourseTestCollections() {
     Lesson.deleteMany({}),
     CourseProgress.deleteMany({}),
     User.deleteMany({}),
+    UserSubscription.deleteMany({}),
     OtpToken.deleteMany({}),
   ]);
 }
@@ -430,5 +433,175 @@ describe("Module 2: Courses, Video Streaming & Progress API", () => {
       }
     );
     assert.equal(badQualityRes.status, 404);
+  });
+
+  it("enforces short-lived lesson-scoped stream tokens and subscription maxQuality caps", async () => {
+    const freeDetailRes = await fetch(`${baseUrl}/api/v1/courses/full-stack-mern-architecture`);
+    const freeDetail = await freeDetailRes.json();
+    const freeLesson = freeDetail.data.lessons[0];
+    const paidDetailRes = await fetch(`${baseUrl}/api/v1/courses/production-nodejs-rest-api-design`);
+    const paidDetail = await paidDetailRes.json();
+    const paidLesson = paidDetail.data.lessons[0];
+
+    await Lesson.updateOne(
+      { _id: freeLesson._id },
+      {
+        $set: {
+          videoSources: [
+            { quality: "360p", label: "360p SD", assetKey: "sample-react-state.mp4" },
+            { quality: "720p", label: "720p HD", assetKey: "sample-mern-intro.mp4" },
+            { quality: "4k", label: "4K Ultra", assetKey: "sample-mern-intro.mp4" },
+          ],
+        },
+      }
+    );
+
+    const freeUser = await createUserSession({ email: "stream-free@example.com" });
+    const otherUser = await createUserSession({ email: "stream-other@example.com" });
+
+    // Free user gets short-lived stream token for accessible lesson
+    const tokenRes = await fetch(`${baseUrl}/api/v1/stream/lessons/${freeLesson._id}/token`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${freeUser.accessToken}`,
+      },
+      body: JSON.stringify({}),
+    });
+    const tokenBody = await tokenRes.json();
+    assert.equal(tokenRes.status, 200);
+    assert.equal(tokenBody.data.tokenType, "stream");
+    assert.equal(tokenBody.data.maxQuality, "480p");
+    const streamToken = tokenBody.data.token;
+    assert.ok(streamToken);
+
+    // Valid stream token supports 206 Partial Content Range streaming & subtitles without cookies/headers
+    const rangeRes = await fetch(
+      `${baseUrl}/api/v1/stream/lessons/${freeLesson._id}?quality=360p&token=${encodeURIComponent(streamToken)}`,
+      { headers: { Range: "bytes=0-255" } }
+    );
+    assert.equal(rangeRes.status, 206);
+    assert.match(rangeRes.headers.get("content-range"), /^bytes 0-255\/\d+$/);
+    assert.equal(rangeRes.headers.get("cache-control"), "no-store");
+
+    const subtitleRes = await fetch(
+      `${baseUrl}/api/v1/stream/lessons/${freeLesson._id}/subtitles/en?token=${encodeURIComponent(streamToken)}`
+    );
+    assert.equal(subtitleRes.status, 200);
+    assert.equal(subtitleRes.headers.get("cache-control"), "no-store");
+    assert.match(await subtitleRes.text(), /WEBVTT/);
+
+    // Free user (480p maxQuality) cannot request 720p or 4k streams (403)
+    const blockedQualityRes = await fetch(
+      `${baseUrl}/api/v1/stream/lessons/${freeLesson._id}?quality=720p&token=${encodeURIComponent(streamToken)}`
+    );
+    assert.equal(blockedQualityRes.status, 403);
+
+    // Bronze user (720p maxQuality) can stream 720p, but is blocked from 4k
+    await UserSubscription.findOneAndUpdate(
+      { userId: freeUser.user._id },
+      {
+        $set: {
+          planCode: "bronze",
+          status: "active",
+          startedAt: new Date(),
+          expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+        },
+      },
+      { upsert: true }
+    );
+    const bronze720Res = await fetch(
+      `${baseUrl}/api/v1/stream/lessons/${freeLesson._id}?quality=720p&token=${encodeURIComponent(streamToken)}`,
+      { headers: { Range: "bytes=0-63" } }
+    );
+    assert.equal(bronze720Res.status, 206);
+
+    const bronze4kRes = await fetch(
+      `${baseUrl}/api/v1/stream/lessons/${freeLesson._id}?quality=4k&token=${encodeURIComponent(streamToken)}`
+    );
+    assert.equal(bronze4kRes.status, 403);
+
+    // Renewal re-authorizes user & plan cleanly and replaces expired stream tokens
+    const renewedTokenRes = await fetch(`${baseUrl}/api/v1/stream/lessons/${freeLesson._id}/token`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${freeUser.accessToken}`,
+      },
+      body: JSON.stringify({ quality: "720p", renew: true }),
+    });
+    const renewedTokenBody = await renewedTokenRes.json();
+    assert.equal(renewedTokenRes.status, 200);
+    assert.equal(renewedTokenBody.data.renewed, true);
+    assert.ok(renewedTokenBody.data.token);
+
+    const renewedRangeRes = await fetch(
+      `${baseUrl}/api/v1/stream/lessons/${freeLesson._id}?quality=720p&token=${encodeURIComponent(renewedTokenBody.data.token)}`,
+      { headers: { Range: "bytes=64-127" } }
+    );
+    assert.equal(renewedRangeRes.status, 206);
+    assert.equal(renewedRangeRes.headers.get("cache-control"), "no-store");
+
+    // Renewal is rejected immediately if subscription expires or is downgraded
+    await UserSubscription.updateOne(
+      { userId: freeUser.user._id },
+      { $set: { expiresAt: new Date(Date.now() - 1000) } }
+    );
+    const downgradedRenewRes = await fetch(
+      `${baseUrl}/api/v1/stream/lessons/${freeLesson._id}/token`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${freeUser.accessToken}`,
+        },
+        body: JSON.stringify({ quality: "720p", renew: true }),
+      }
+    );
+    assert.equal(downgradedRenewRes.status, 403);
+
+    // Stream token cannot access another lesson (403), and Free user cannot mint token for paid lesson (403)
+    const secondFreeLesson = freeDetail.data.lessons[1];
+    const wrongLessonRes = await fetch(
+      `${baseUrl}/api/v1/stream/lessons/${secondFreeLesson._id}?token=${encodeURIComponent(streamToken)}`
+    );
+    assert.equal(wrongLessonRes.status, 403);
+
+    const paidTokenRes = await fetch(`${baseUrl}/api/v1/stream/lessons/${paidLesson._id}/token`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${otherUser.accessToken}` },
+    });
+    assert.equal(paidTokenRes.status, 403);
+
+    // Expired or invalid stream tokens are rejected (401)
+    const expiredStreamToken = jwt.sign(
+      {
+        sub: freeUser.user._id,
+        tokenType: "stream",
+        lessonId: freeLesson._id,
+        tokenVersion: 0,
+      },
+      process.env.JWT_ACCESS_SECRET,
+      { expiresIn: -1 }
+    );
+    const expiredRes = await fetch(
+      `${baseUrl}/api/v1/stream/lessons/${freeLesson._id}?token=${encodeURIComponent(expiredStreamToken)}`
+    );
+    assert.equal(expiredRes.status, 401);
+
+    const accessTokenAsStreamRes = await fetch(
+      `${baseUrl}/api/v1/stream/lessons/${freeLesson._id}?token=${encodeURIComponent(freeUser.accessToken)}`
+    );
+    assert.equal(accessTokenAsStreamRes.status, 401);
+
+    // Logout increments tokenVersion and immediately invalidates previously issued stream tokens
+    await fetch(`${baseUrl}/api/v1/auth/logout`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${freeUser.accessToken}` },
+    });
+    const revokedStreamRes = await fetch(
+      `${baseUrl}/api/v1/stream/lessons/${freeLesson._id}?token=${encodeURIComponent(streamToken)}`
+    );
+    assert.equal(revokedStreamRes.status, 401);
   });
 });

@@ -18,6 +18,8 @@ const { OtpToken } = await import("../../src/models/otpToken.model.js");
 const { PasswordResetToken } = await import("../../src/models/passwordResetToken.model.js");
 const { TrustedDevice } = await import("../../src/models/trustedDevice.model.js");
 const { User } = await import("../../src/models/user.model.js");
+const { UserSubscription } = await import("../../src/models/userSubscription.model.js");
+const { upsertTrustedDevice } = await import("../../src/modules/auth/device.service.js");
 
 const DEVICE_A_HEADERS = {
   "User-Agent": "Mozilla/5.0 (Windows NT 10.0) Chrome/126.0.0.0",
@@ -57,6 +59,7 @@ async function clearTestCollections() {
     PasswordResetToken.deleteMany({}),
     TrustedDevice.deleteMany({}),
     LoginHistory.deleteMany({}),
+    UserSubscription.deleteMany({}),
   ]);
 }
 
@@ -415,6 +418,20 @@ describe("Stage 1 & Stage 2 Authentication, OTP & Trusted Devices API", () => {
       name: "Device Manager",
       email: "devices@example.com",
     });
+
+    const deviceManager = await User.findOne({ email: "devices@example.com" });
+    await UserSubscription.findOneAndUpdate(
+      { userId: deviceManager._id },
+      {
+        $set: {
+          planCode: "bronze",
+          status: "active",
+          startedAt: new Date(),
+          expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+        },
+      },
+      { upsert: true }
+    );
 
     const sessionA = await loginWithNewDeviceOtp({
       email: "devices@example.com",
@@ -850,6 +867,107 @@ describe("Stage 1 & Stage 2 Authentication, OTP & Trusted Devices API", () => {
       body: JSON.stringify({ email: "recovery@example.com", password: "NewPassword1" }),
     });
     assert.equal(newLogin.status, 200);
+  });
+
+  it("enforces subscription maxTrustedDevices limit safely including under concurrent verification bursts", async () => {
+    await registerAndVerifyUser({
+      name: "Device Cap",
+      email: "device-cap@example.com",
+    });
+
+    // Free user can trust 1 device (Device A)
+    const sessionA = await loginWithNewDeviceOtp({
+      email: "device-cap@example.com",
+      headers: DEVICE_A_HEADERS,
+      trustDevice: true,
+    });
+    assert.equal(sessionA.otpRes.status, 200);
+
+    // 2nd device with trustDevice: true exceeds Free limit (1) -> 403
+    const loginBRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...DEVICE_B_HEADERS },
+      body: JSON.stringify({ email: "device-cap@example.com", password: "Password123" }),
+    });
+    const loginBBody = await loginBRes.json();
+    assert.equal(loginBBody.data.requiresOtp, true);
+    const otpB = extractOtpFromMail(sentEmails.at(-1));
+
+    const blockedTrustRes = await fetch(`${baseUrl}/api/v1/auth/login/verify-otp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...DEVICE_B_HEADERS },
+      body: JSON.stringify({
+        challengeToken: loginBBody.data.challengeToken,
+        otp: otpB,
+        trustDevice: true,
+      }),
+    });
+    assert.equal(blockedTrustRes.status, 403);
+
+    // Logging in on a temporary device without trusting (trustDevice: false) still works cleanly
+    const tempLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "User-Agent": "Mozilla/5.0 Safari/17.0",
+        "X-Device-Id": "device-gamma",
+      },
+      body: JSON.stringify({ email: "device-cap@example.com", password: "Password123" }),
+    });
+    const tempLoginBody = await tempLoginRes.json();
+    const otpGamma = extractOtpFromMail(sentEmails.at(-1));
+    const tempOtpRes = await fetch(`${baseUrl}/api/v1/auth/login/verify-otp`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "User-Agent": "Mozilla/5.0 Safari/17.0",
+        "X-Device-Id": "device-gamma",
+      },
+      body: JSON.stringify({
+        challengeToken: tempLoginBody.data.challengeToken,
+        otp: otpGamma,
+        trustDevice: false,
+      }),
+    });
+    assert.equal(tempOtpRes.status, 200);
+
+    // Revoke Device A, then race two simultaneous trusted-device registrations -> at most 1 succeeds
+    await fetch(`${baseUrl}/api/v1/auth/devices`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${sessionA.otpBody.data.accessToken}` },
+    });
+
+    const userDoc = await User.findOne({ email: "device-cap@example.com" });
+    const raceResults = await Promise.allSettled([
+      upsertTrustedDevice(userDoc._id, {
+        fingerprintHash: "concurrent-fp-alpha",
+        deviceName: "Chrome on Windows",
+        browser: "Chrome",
+        os: "Windows",
+        ipAddress: "127.0.0.1",
+        approximateLocation: "Local Network",
+      }),
+      upsertTrustedDevice(userDoc._id, {
+        fingerprintHash: "concurrent-fp-beta",
+        deviceName: "Firefox on macOS",
+        browser: "Firefox",
+        os: "macOS",
+        ipAddress: "127.0.0.1",
+        approximateLocation: "Local Network",
+      }),
+    ]);
+
+    const fulfilled = raceResults.filter((r) => r.status === "fulfilled");
+    const rejected = raceResults.filter((r) => r.status === "rejected");
+    assert.equal(fulfilled.length, 1);
+    assert.equal(rejected.length, 1);
+    assert.equal(rejected[0].reason.statusCode, 403);
+
+    const finalActiveCount = await TrustedDevice.countDocuments({
+      userId: userDoc._id,
+      revokedAt: null,
+    });
+    assert.equal(finalActiveCount, 1);
   });
 });
 

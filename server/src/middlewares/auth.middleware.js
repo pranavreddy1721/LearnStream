@@ -2,7 +2,7 @@ import { env } from "../config/env.js";
 import { USER_ROLES } from "../constants/roles.js";
 import { User } from "../models/user.model.js";
 import { ApiError } from "../utils/ApiError.js";
-import { verifyAccessToken } from "../utils/token.js";
+import { verifyAccessToken, verifyStreamToken } from "../utils/token.js";
 
 function extractAccessToken(req) {
   const authHeader = req.headers.authorization;
@@ -65,6 +65,38 @@ export async function requireAuth(req, _res, next) {
 
   req.user = user;
   next();
+}
+
+export async function requireStreamAuth(req, res, next) {
+  const streamToken = typeof req.query?.token === "string" ? req.query.token.trim() : "";
+
+  if (!streamToken) {
+    return requireAuth(req, res, next);
+  }
+
+  let decoded;
+  try {
+    decoded = verifyStreamToken(streamToken);
+  } catch {
+    throw new ApiError(401, "Invalid or expired stream token");
+  }
+
+  if (String(decoded.lessonId) !== String(req.params.lessonId || "")) {
+    throw new ApiError(403, "Stream token is not valid for this lesson");
+  }
+
+  const user = await User.findById(decoded.sub);
+  if (!user || !user.isActive) {
+    throw new ApiError(401, "Account is unavailable or deactivated");
+  }
+
+  if (typeof decoded.tokenVersion !== "number" || decoded.tokenVersion !== user.tokenVersion) {
+    throw new ApiError(401, "Invalid or expired stream token");
+  }
+
+  req.user = user;
+  req.streamAuth = decoded;
+  return next();
 }
 
 export async function optionalAuth(req, _res, next) {

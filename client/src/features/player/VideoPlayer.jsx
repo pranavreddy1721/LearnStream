@@ -20,6 +20,7 @@ import { formatDuration } from "@/utils/formatters";
 const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const PROGRESS_SAVE_MIN_INTERVAL_MS = 5000;
 const PROGRESS_SAVE_MIN_DELTA_SEC = 5;
+const MAX_STREAM_TOKEN_RENEWALS = 2;
 
 function clamp(value, min, max) {
   return Math.min(Math.max(value, min), max);
@@ -38,6 +39,7 @@ export function VideoPlayer({
   theaterMode = false,
   onToggleTheaterMode,
   onSaveProgress,
+  onRenewStreamToken = null,
   onEnded,
   autoplayNext = null,
 }) {
@@ -48,13 +50,16 @@ export function VideoPlayer({
   const seekDebounceRef = useRef(null);
   const idleTimerRef = useRef(null);
   const errorProbeAbortRef = useRef(null);
+  const tokenRenewalAttemptsRef = useRef(0);
   const resumeSwitchRef = useRef(null);
   const restoredPositionRef = useRef(false);
 
   const [pipSupported] = useState(
     () => typeof document !== "undefined" && Boolean(document.pictureInPictureEnabled)
   );
-  const [activeQuality, setActiveQuality] = useState(() => sources[0]?.quality || "");
+  const [activeQuality, setActiveQuality] = useState(
+    () => (sources.find((item) => item.allowed !== false) || sources[0])?.quality || ""
+  );
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(Boolean(src));
   const [currentTime, setCurrentTime] = useState(0);
@@ -76,7 +81,13 @@ export function VideoPlayer({
   const playbackRate = onPlaybackRateChange ? controlledPlaybackRate : localPlaybackRate;
 
   const selectedSourceObj =
-    sources.length > 1 ? sources.find((item) => item.quality === activeQuality) || sources[0] : null;
+    sources.length > 1
+      ? sources.find((item) => item.quality === activeQuality && item.allowed !== false) ||
+        sources.find((item) => item.allowed !== false) ||
+        sources[0]
+      : sources.length === 1 && sources[0].allowed !== false
+        ? sources[0]
+        : null;
   const activeSrc = selectedSourceObj?.src || src || "";
   const effectiveError = !activeSrc
     ? "This lesson video is currently unavailable."
@@ -174,6 +185,7 @@ export function VideoPlayer({
     const video = videoRef.current;
     if (!video) return;
 
+    tokenRenewalAttemptsRef.current = 0;
     const total = Number.isFinite(video.duration) ? video.duration : 0;
     setDuration(total);
     setIsBuffering(false);
@@ -437,6 +449,32 @@ export function VideoPlayer({
         return;
       }
       if (response.status === 401) {
+        if (onRenewStreamToken && tokenRenewalAttemptsRef.current < MAX_STREAM_TOKEN_RENEWALS) {
+          tokenRenewalAttemptsRef.current += 1;
+          const videoEl = videoRef.current;
+          const resumeAt =
+            videoEl && Number.isFinite(videoEl.currentTime) && videoEl.currentTime > 0
+              ? videoEl.currentTime
+              : currentTime;
+          const shouldPlay = Boolean(videoEl && !videoEl.paused && !videoEl.ended);
+
+          setMediaError("");
+          setIsBuffering(true);
+          if (videoEl && resumeAt > 0) {
+            resumeSwitchRef.current = { time: resumeAt, shouldPlay };
+          }
+
+          try {
+            const renewedToken = await onRenewStreamToken({ quality: activeQuality || null });
+            if (renewedToken) {
+              return;
+            }
+          } catch {
+            // Fall through to expired session error below
+          }
+          setIsBuffering(false);
+        }
+
         setMediaError("Your session expired. Sign in again to stream this lesson.");
         return;
       }
@@ -459,6 +497,7 @@ export function VideoPlayer({
   }
 
   function handleRetryLoad() {
+    tokenRenewalAttemptsRef.current = 0;
     setMediaError("");
     setIsBuffering(true);
     if (videoRef.current) {
@@ -844,8 +883,13 @@ export function VideoPlayer({
                 className="rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-200 focus:outline-none"
               >
                 {sources.map((source) => (
-                  <option key={source.quality} value={source.quality} className="bg-slate-900">
-                    {source.label}
+                  <option
+                    key={source.quality}
+                    value={source.quality}
+                    disabled={source.allowed === false}
+                    className="bg-slate-900"
+                  >
+                    {source.allowed === false ? `${source.label} (Upgrade)` : source.label}
                   </option>
                 ))}
               </select>

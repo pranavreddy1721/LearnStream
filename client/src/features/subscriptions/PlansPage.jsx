@@ -42,12 +42,17 @@ const COMPARISON_ROWS = [
     formatValue: (limits) => `${limits?.dailyDownloads ?? 0} / day`,
   },
   {
+    key: "monthlyDownloads",
+    label: "Monthly Video Downloads",
+    formatValue: (limits) => `${limits?.monthlyDownloads ?? 0} / month`,
+  },
+  {
     key: "liveMentorshipMinutes",
-    label: "Live Mentorship / Month",
+    label: "Live Mentorship / Month (Upcoming)",
     formatValue: (limits) =>
       limits?.liveMentorshipMinutes === 0
         ? "Not included"
-        : `${limits?.liveMentorshipMinutes ?? 0} mins`,
+        : `${limits?.liveMentorshipMinutes ?? 0} mins (Upcoming)`,
   },
 ];
 

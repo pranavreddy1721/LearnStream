@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import { Readable } from "node:stream";
 import { describe, it } from "node:test";
 
 process.env.NODE_ENV = "test";
@@ -17,7 +18,15 @@ const {
   createMediaStorageService,
 } = await import("../../src/services/storage.service.js");
 const { ApiError } = await import("../../src/utils/ApiError.js");
-const { extractRequestDevice } = await import("../../src/utils/device.js");
+const { buildIceServersConfig } = await import(
+  "../../src/modules/meetings/meeting.service.js"
+);
+const { extractCommentLocation } = await import(
+  "../../src/modules/comments/moderation.utils.js"
+);
+const { deriveApproximateLocation, extractRequestDevice } = await import(
+  "../../src/utils/device.js"
+);
 
 describe("Security audit regression unit tests", () => {
   it("verifyTrustedOrigin blocks untrusted Origin and untrusted Referer while allowing configured client origin", () => {
@@ -130,5 +139,151 @@ describe("Security audit regression unit tests", () => {
     });
     assert.equal(delivered.mode, "signed_url");
     assert.ok(delivered.url.includes("learnstream-media/videos/intro-sample.mp4"));
+  });
+
+  it("supports mocked R2/S3 upload, exists, stream range 206, subtitle text, and delete operations", async () => {
+    const store = new Map();
+    const sentCommands = [];
+    const mockS3Client = {
+      async send(command) {
+        const name = command.constructor.name;
+        sentCommands.push(name);
+        const key = command.input.Key;
+
+        if (name === "PutObjectCommand") {
+          const buf = Buffer.isBuffer(command.input.Body)
+            ? command.input.Body
+            : Buffer.from(command.input.Body);
+          store.set(key, { body: buf, contentType: command.input.ContentType });
+          return { ETag: "\"mock\"" };
+        }
+        if (name === "HeadObjectCommand") {
+          const item = store.get(key);
+          if (!item) {
+            const err = new Error("NotFound");
+            err.name = "NotFound";
+            err.$metadata = { httpStatusCode: 404 };
+            throw err;
+          }
+          return { ContentLength: item.body.length, ContentType: item.contentType };
+        }
+        if (name === "GetObjectCommand") {
+          const item = store.get(key);
+          if (!item) {
+            const err = new Error("NoSuchKey");
+            err.name = "NoSuchKey";
+            err.$metadata = { httpStatusCode: 404 };
+            throw err;
+          }
+          if (command.input.Range) {
+            const match = /^bytes=(\d+)-(\d+)$/.exec(command.input.Range);
+            const slice = item.body.subarray(Number(match[1]), Number(match[2]) + 1);
+            return { Body: Readable.from(slice) };
+          }
+          return { Body: Readable.from(item.body) };
+        }
+        if (name === "DeleteObjectCommand") {
+          store.delete(key);
+          return {};
+        }
+        throw new Error(`Unexpected S3 command: ${name}`);
+      },
+    };
+
+    const r2Storage = createMediaStorageService({
+      provider: "r2",
+      s3Bucket: "learnstream-r2",
+      s3Region: "auto",
+      s3Endpoint: "https://account.r2.cloudflarestorage.com",
+      s3KeyPrefix: "course-assets",
+      s3Client: mockS3Client,
+    });
+
+    assert.equal(r2Storage.getProviderStatus().provider, "s3");
+    assert.equal(r2Storage.getProviderStatus().s3Configured, true);
+
+    const payload = Buffer.from("0123456789ABCDEF");
+    await r2Storage.uploadObject({
+      category: "videos",
+      assetKey: "demo.mp4",
+      body: payload,
+      contentType: "video/mp4",
+    });
+    assert.equal(await r2Storage.objectExists({ category: "videos", assetKey: "demo.mp4" }), true);
+
+    const partial = await r2Storage.getObjectStream({
+      category: "videos",
+      assetKey: "demo.mp4",
+      rangeHeader: "bytes=2-5",
+    });
+    assert.equal(partial.statusCode, 206);
+    assert.equal(partial.headers["Content-Range"], "bytes 2-5/16");
+    const chunks = [];
+    for await (const chunk of partial.stream) {
+      chunks.push(chunk);
+    }
+    assert.equal(Buffer.concat(chunks).toString("utf8"), "2345");
+
+    await assert.rejects(
+      () =>
+        r2Storage.getObjectStream({
+          category: "videos",
+          assetKey: "demo.mp4",
+          rangeHeader: "bytes=100-200",
+        }),
+      (err) => err instanceof ApiError && err.statusCode === 416
+    );
+
+    await r2Storage.uploadObject({
+      category: "subtitles",
+      assetKey: "demo-en.vtt",
+      body: "WEBVTT\n\n00:00.000 --> 00:02.000\nHello",
+    });
+    const vtt = await r2Storage.readTextObject({ category: "subtitles", assetKey: "demo-en.vtt" });
+    assert.ok(vtt.includes("WEBVTT"));
+
+    await r2Storage.deleteObject({ category: "videos", assetKey: "demo.mp4" });
+    assert.equal(await r2Storage.objectExists({ category: "videos", assetKey: "demo.mp4" }), false);
+    assert.ok(sentCommands.includes("PutObjectCommand"));
+    assert.ok(sentCommands.includes("GetObjectCommand"));
+    assert.ok(sentCommands.includes("DeleteObjectCommand"));
+  });
+
+  it("ignores spoofed proxy geo headers unless trusted GEO_HEADER_PROVIDER matches", () => {
+    const fakeReq = {
+      get(name) {
+        const map = {
+          "x-vercel-ip-city": "SpoofedCity",
+          "x-vercel-ip-country": "US",
+          "cf-ipcountry": "IN",
+        };
+        return map[name.toLowerCase()];
+      },
+    };
+
+    assert.equal(deriveApproximateLocation(fakeReq, "203.0.113.9", "none"), "Unavailable");
+    assert.equal(extractCommentLocation(fakeReq, "none"), null);
+
+    assert.equal(deriveApproximateLocation(fakeReq, "203.0.113.9", "vercel"), "SpoofedCity, US");
+    assert.equal(extractCommentLocation(fakeReq, "vercel"), "SpoofedCity, US");
+
+    assert.equal(deriveApproximateLocation(fakeReq, "203.0.113.9", "cloudflare"), "IN");
+    assert.equal(extractCommentLocation(fakeReq, "cloudflare"), "IN");
+  });
+
+  it("mints time-limited HMAC TURN credentials without exposing TURN_SECRET", () => {
+    const result = buildIceServersConfig("user123", {
+      turnUrls: ["turn:turn.example.com:3478", "turns:turn.example.com:5349"],
+      turnSecret: "super-secret-turn-key",
+      turnCredentialTtlSeconds: 1800,
+    });
+
+    assert.equal(result.turnConfigured, true);
+    assert.equal(result.ttlSeconds, 1800);
+    const turnEntry = result.iceServers.find((entry) => Array.isArray(entry.urls));
+    assert.ok(turnEntry);
+    assert.ok(turnEntry.username.endsWith(":user123"));
+    assert.ok(turnEntry.credential);
+    assert.equal(JSON.stringify(result).includes("super-secret-turn-key"), false);
   });
 });

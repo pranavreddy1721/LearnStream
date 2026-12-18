@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { io as createSocketClient } from "socket.io-client";
 import { getAccessToken, getSocketServerUrl, refreshAccessToken } from "@/services/api";
+import { fetchMeetingIceServers } from "./meetings.api";
 import { getIceServersConfig, mapMediaError } from "./webrtcConfig";
 
 function stopStreamTracks(stream) {
@@ -46,6 +47,8 @@ export function useMeetingCall({ meetingId, initialMeeting }) {
   const pendingCandidatesRef = useRef(new Map());
   const makingOfferRef = useRef(new Map());
   const ignoreOfferRef = useRef(new Map());
+  const iceServersRef = useRef(getIceServersConfig());
+  const iceRestartAttemptsRef = useRef(new Map());
 
   const localMediaStreamRef = useRef(null);
   const screenStreamRef = useRef(null);
@@ -96,6 +99,7 @@ export function useMeetingCall({ meetingId, initialMeeting }) {
     pendingCandidatesRef.current.delete(remoteSocketId);
     makingOfferRef.current.delete(remoteSocketId);
     ignoreOfferRef.current.delete(remoteSocketId);
+    iceRestartAttemptsRef.current.delete(remoteSocketId);
 
     setRemoteStreams((prev) => {
       if (!prev[remoteSocketId]) {
@@ -126,7 +130,7 @@ export function useMeetingCall({ meetingId, initialMeeting }) {
     });
   }, []);
 
-  const sendOfferToPeer = useCallback(async (remoteSocketId, pc) => {
+  const sendOfferToPeer = useCallback(async (remoteSocketId, pc, offerOptions = {}) => {
     const socket = socketRef.current;
     if (!socket || !socket.connected || !pc) {
       return;
@@ -134,7 +138,7 @@ export function useMeetingCall({ meetingId, initialMeeting }) {
 
     try {
       makingOfferRef.current.set(remoteSocketId, true);
-      const offer = await pc.createOffer();
+      const offer = await pc.createOffer(offerOptions);
       if (pc.signalingState !== "stable") {
         return;
       }
@@ -158,7 +162,7 @@ export function useMeetingCall({ meetingId, initialMeeting }) {
       }
 
       const pc = new RTCPeerConnection({
-        iceServers: getIceServersConfig(),
+        iceServers: iceServersRef.current || getIceServersConfig(),
       });
       peerConnectionsRef.current.set(remoteSocketId, pc);
       pendingCandidatesRef.current.set(remoteSocketId, []);
@@ -212,14 +216,33 @@ export function useMeetingCall({ meetingId, initialMeeting }) {
       };
 
       pc.onconnectionstatechange = () => {
-        if (pc.connectionState === "failed") {
-          setNoticeMessage("A peer WebRTC connection could not be established directly (STUN only).");
+        if (pc.connectionState === "connected") {
+          iceRestartAttemptsRef.current.set(remoteSocketId, 0);
+          return;
+        }
+
+        if (pc.connectionState === "disconnected" || pc.connectionState === "failed") {
+          const attempts = iceRestartAttemptsRef.current.get(remoteSocketId) || 0;
+          if (attempts < 2 && socketRef.current?.connected) {
+            iceRestartAttemptsRef.current.set(remoteSocketId, attempts + 1);
+            if (typeof pc.restartIce === "function") {
+              pc.restartIce();
+            }
+            sendOfferToPeer(remoteSocketId, pc, { iceRestart: true });
+            return;
+          }
+
+          if (pc.connectionState === "failed") {
+            setNoticeMessage(
+              "A peer WebRTC connection could not be established across this network (TURN relay may be required)."
+            );
+          }
         }
       };
 
       return pc;
     },
-    []
+    [sendOfferToPeer]
   );
 
   const replaceOutgoingTrack = useCallback(
@@ -397,6 +420,15 @@ export function useMeetingCall({ meetingId, initialMeeting }) {
     setNoticeMessage("");
     setConnectionStatus("connecting");
     joinedIntentRef.current = true;
+
+    try {
+      const icePayload = await fetchMeetingIceServers(meetingId);
+      if (Array.isArray(icePayload?.data?.iceServers) && icePayload.data.iceServers.length > 0) {
+        iceServersRef.current = icePayload.data.iceServers;
+      }
+    } catch {
+      iceServersRef.current = getIceServersConfig();
+    }
 
     if (socketRef.current) {
       socketRef.current.removeAllListeners();

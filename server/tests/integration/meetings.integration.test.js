@@ -528,6 +528,68 @@ describe("Module 5: Real-Time Video Calling & Meeting Moderation", () => {
     assert.equal(endRes.status, 200);
     await endedPromise;
   });
+
+  it("delivers ICE/TURN config only to authorized participants and handles concurrent chat bursts safely", async () => {
+    const host = await registerAndVerifyUser({ name: "Host Ice", email: "host-ice@example.com" });
+    const guest = await registerAndVerifyUser({ name: "Guest Ice", email: "guest-ice@example.com" });
+
+    const createRes = await fetch(`${baseUrl}/api/v1/meetings`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${host.accessToken}`,
+      },
+      body: JSON.stringify({ title: "ICE & Chat Room", maxParticipants: 4 }),
+    });
+    const createJson = await createRes.json();
+    assert.equal(createRes.status, 201);
+    const meetingId = createJson.data.meeting.meetingId;
+
+    const unauthIceRes = await fetch(`${baseUrl}/api/v1/meetings/${meetingId}/ice-servers`);
+    assert.equal(unauthIceRes.status, 401);
+
+    const iceRes = await fetch(`${baseUrl}/api/v1/meetings/${meetingId}/ice-servers`, {
+      headers: { Authorization: `Bearer ${guest.accessToken}` },
+    });
+    const iceJson = await iceRes.json();
+    assert.equal(iceRes.status, 200);
+    assert.ok(Array.isArray(iceJson.data.iceServers));
+    assert.ok(iceJson.data.iceServers.length >= 2);
+
+    const hostSocket = await trackSocket(host.accessToken);
+    const guestSocket = await trackSocket(guest.accessToken);
+    await emitWithAck(hostSocket, "meeting:join", { meetingId });
+    await emitWithAck(guestSocket, "meeting:join", { meetingId });
+
+    // Send 8 concurrent messages (4 from each socket) -> zero VersionError collisions
+    const chatAcks = await Promise.all([
+      ...Array.from({ length: 4 }, (_, i) =>
+        emitWithAck(hostSocket, "chat:send", { message: `Host burst ${i}` })
+      ),
+      ...Array.from({ length: 4 }, (_, i) =>
+        emitWithAck(guestSocket, "chat:send", { message: `Guest burst ${i}` })
+      ),
+    ]);
+    assert.ok(chatAcks.every((ack) => ack.ok === true));
+
+    // Rapid 9th message from host hits per-socket 8 messages / 10s rate limit cleanly
+    for (let i = 0; i < 4; i += 1) {
+      await emitWithAck(hostSocket, "chat:send", { message: `Extra ${i}` });
+    }
+    const throttledAck = await emitWithAck(hostSocket, "chat:send", { message: "Too fast" });
+    assert.equal(throttledAck.ok, false);
+    assert.match(throttledAck.error, /too quickly/i);
+
+    await fetch(`${baseUrl}/api/v1/meetings/${meetingId}/end`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${host.accessToken}` },
+    });
+
+    const endedIceRes = await fetch(`${baseUrl}/api/v1/meetings/${meetingId}/ice-servers`, {
+      headers: { Authorization: `Bearer ${guest.accessToken}` },
+    });
+    assert.equal(endedIceRes.status, 410);
+  });
 });
 
 describe("Meeting Rate Limiting", () => {

@@ -93,7 +93,22 @@ export function applyDocumentTheme(resolvedTheme) {
   }
   const active = resolvedTheme === "light" ? "light" : "dark";
   const root = document.documentElement;
+  const previous = root.dataset.theme;
+  const shouldSuppressTransitions = Boolean(previous && previous !== active);
+
+  if (shouldSuppressTransitions) {
+    root.classList.add("theme-switching");
+  }
+
   root.dataset.theme = active;
   root.classList.toggle("dark", active === "dark");
   root.style.colorScheme = active;
+
+  if (shouldSuppressTransitions) {
+    // Force layout flush so light/dark surfaces paint atomically in a single frame
+    void window.getComputedStyle(root).colorScheme;
+    window.requestAnimationFrame(() => {
+      root.classList.remove("theme-switching");
+    });
+  }
 }

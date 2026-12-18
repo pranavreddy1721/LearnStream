@@ -95,6 +95,10 @@ const envSchema = z.object({
     emptyToUndefined,
     z.string().trim().default("7d")
   ),
+  STREAM_TOKEN_EXPIRES_IN: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().default("10m")
+  ),
   BCRYPT_SALT_ROUNDS: z.preprocess(
     emptyToUndefined,
     z.coerce.number().int().min(10).max(14).default(12)
@@ -139,13 +143,40 @@ const envSchema = z.object({
   TRANSLATION_API_URL: z.preprocess(emptyToUndefined, z.string().url().optional()),
   TRANSLATION_API_KEY: z.preprocess(emptyToUndefined, z.string().trim().optional()),
   MEDIA_STORAGE_PROVIDER: z.preprocess(
-    emptyToUndefined,
+    (value) => {
+      const normalized = emptyToUndefined(value);
+      return typeof normalized === "string" && normalized.toLowerCase() === "r2"
+        ? "s3"
+        : normalized;
+    },
     z.enum(["local", "s3"]).default("local")
   ),
   S3_BUCKET: z.preprocess(emptyToUndefined, z.string().trim().optional()),
-  S3_REGION: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+  S3_REGION: z.preprocess(emptyToUndefined, z.string().trim().default("auto")),
   S3_ENDPOINT: z.preprocess(emptyToUndefined, z.string().url().optional()),
+  S3_ACCESS_KEY_ID: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+  S3_SECRET_ACCESS_KEY: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+  S3_FORCE_PATH_STYLE: z.preprocess(
+    emptyToUndefined,
+    z.enum(["true", "false"]).default("false").transform((val) => val === "true")
+  ),
+  S3_SIGNED_URL_EXPIRES_SECONDS: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(30).max(3600).default(300)
+  ),
   S3_KEY_PREFIX: z.preprocess(emptyToUndefined, z.string().trim().default("learnstream-media")),
+  GEO_HEADER_PROVIDER: z.preprocess(
+    emptyToUndefined,
+    z.enum(["none", "cloudflare", "vercel"]).default("none")
+  ),
+  TURN_URLS: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+  TURN_SECRET: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+  TURN_STATIC_USERNAME: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+  TURN_STATIC_CREDENTIAL: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+  TURN_CREDENTIAL_TTL_SECONDS: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(60).max(86400).default(3600)
+  ),
 })
   .refine((data) => data.JWT_ACCESS_SECRET !== data.JWT_REFRESH_SECRET, {
     message: "JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must be different",
@@ -245,9 +276,12 @@ const envSchema = z.object({
     }
   )
   .refine(
-    (data) => data.MEDIA_STORAGE_PROVIDER !== "s3" || Boolean(data.S3_BUCKET && data.S3_REGION),
+    (data) =>
+      data.MEDIA_STORAGE_PROVIDER !== "s3" ||
+      Boolean(data.S3_BUCKET && data.S3_REGION && data.S3_ACCESS_KEY_ID && data.S3_SECRET_ACCESS_KEY),
     {
-      message: "S3_BUCKET and S3_REGION are required when MEDIA_STORAGE_PROVIDER=s3",
+      message:
+        "S3_BUCKET, S3_REGION, S3_ACCESS_KEY_ID, and S3_SECRET_ACCESS_KEY are required when MEDIA_STORAGE_PROVIDER=s3/r2",
       path: ["S3_BUCKET"],
     }
   );
@@ -281,6 +315,7 @@ export function validateEnvConfig(rawEnv) {
     jwtRefreshSecret: parsed.data.JWT_REFRESH_SECRET,
     jwtAccessExpiresIn: parsed.data.JWT_ACCESS_EXPIRES_IN,
     jwtRefreshExpiresIn: parsed.data.JWT_REFRESH_EXPIRES_IN,
+    streamTokenExpiresIn: parsed.data.STREAM_TOKEN_EXPIRES_IN,
     bcryptSaltRounds: parsed.data.BCRYPT_SALT_ROUNDS,
     mailTransport: parsed.data.MAIL_TRANSPORT,
     smtp: {
@@ -312,9 +347,24 @@ export function validateEnvConfig(rawEnv) {
     mediaStorage: {
       provider: parsed.data.MEDIA_STORAGE_PROVIDER,
       s3Bucket: parsed.data.S3_BUCKET || "",
-      s3Region: parsed.data.S3_REGION || "",
+      s3Region: parsed.data.S3_REGION || "auto",
       s3Endpoint: parsed.data.S3_ENDPOINT || "",
+      s3AccessKeyId: parsed.data.S3_ACCESS_KEY_ID || "",
+      s3SecretAccessKey: parsed.data.S3_SECRET_ACCESS_KEY || "",
+      s3ForcePathStyle: parsed.data.S3_FORCE_PATH_STYLE,
+      s3SignedUrlExpiresSeconds: parsed.data.S3_SIGNED_URL_EXPIRES_SECONDS,
       s3KeyPrefix: parsed.data.S3_KEY_PREFIX,
+    },
+    geoHeaderProvider: parsed.data.GEO_HEADER_PROVIDER,
+    webrtc: {
+      turnUrls: (parsed.data.TURN_URLS || "")
+        .split(",")
+        .map((url) => url.trim())
+        .filter(Boolean),
+      turnSecret: parsed.data.TURN_SECRET || "",
+      turnStaticUsername: parsed.data.TURN_STATIC_USERNAME || "",
+      turnStaticCredential: parsed.data.TURN_STATIC_CREDENTIAL || "",
+      turnCredentialTtlSeconds: parsed.data.TURN_CREDENTIAL_TTL_SECONDS,
     },
   };
 }

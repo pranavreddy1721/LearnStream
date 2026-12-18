@@ -52,6 +52,25 @@ export async function getMeetingDetails(req, res) {
   );
 }
 
+export async function getMeetingIceServers(req, res) {
+  const notifier = getMeetingNotifier(req);
+  const activeParticipants = notifier
+    ? notifier.getActiveParticipants(req.params.meetingId)
+    : [];
+
+  await meetingService.validateMeetingJoinAccess(
+    req.params.meetingId,
+    req.user,
+    activeParticipants
+  );
+
+  const iceConfig = meetingService.buildIceServersConfig(req.user._id);
+
+  res.status(200).json(
+    new ApiResponse(200, iceConfig, "ICE server configuration retrieved successfully")
+  );
+}
+
 export async function updateMeetingSettings(req, res) {
   const meeting = await meetingService.updateMeetingSettings({
     meetingId: req.params.meetingId,

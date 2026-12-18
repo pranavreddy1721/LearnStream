@@ -2,6 +2,23 @@ import mongoose from "mongoose";
 import { LoginHistory } from "../../models/loginHistory.model.js";
 import { TrustedDevice } from "../../models/trustedDevice.model.js";
 import { ApiError } from "../../utils/ApiError.js";
+import { resolveEffectiveSubscription } from "../subscriptions/subscription.service.js";
+
+const deviceLocksByUser = new Map();
+
+async function withUserDeviceLock(userId, task) {
+  const key = userId.toString();
+  const previous = deviceLocksByUser.get(key) || Promise.resolve();
+  const next = previous.catch(() => {}).then(task);
+  deviceLocksByUser.set(key, next);
+  try {
+    return await next;
+  } finally {
+    if (deviceLocksByUser.get(key) === next) {
+      deviceLocksByUser.delete(key);
+    }
+  }
+}
 
 export async function recordLoginEvent({
   userId,
@@ -40,28 +57,83 @@ export async function touchTrustedDevice(deviceDoc, deviceInfo) {
 }
 
 export async function upsertTrustedDevice(userId, deviceInfo) {
-  return TrustedDevice.findOneAndUpdate(
-    {
+  return withUserDeviceLock(userId, async () => {
+    const existingActive = await TrustedDevice.findOne({
       userId,
       fingerprintHash: deviceInfo.fingerprintHash,
-    },
-    {
-      $set: {
-        deviceName: deviceInfo.deviceName,
-        browser: deviceInfo.browser,
-        os: deviceInfo.os,
-        ipAddress: deviceInfo.ipAddress,
-        approximateLocation: deviceInfo.approximateLocation,
-        lastUsedAt: new Date(),
-        revokedAt: null,
-      },
-    },
-    {
-      upsert: true,
-      returnDocument: "after",
-      setDefaultsOnInsert: true,
+      revokedAt: null,
+    });
+
+    if (existingActive) {
+      existingActive.deviceName = deviceInfo.deviceName;
+      existingActive.browser = deviceInfo.browser;
+      existingActive.os = deviceInfo.os;
+      existingActive.ipAddress = deviceInfo.ipAddress;
+      existingActive.approximateLocation = deviceInfo.approximateLocation;
+      existingActive.lastUsedAt = new Date();
+      await existingActive.save();
+      return existingActive;
     }
-  );
+
+    const effectiveSub = await resolveEffectiveSubscription(userId);
+    const maxTrustedDevices = effectiveSub.plan?.limits?.maxTrustedDevices ?? 1;
+    const planName = effectiveSub.plan?.name || effectiveSub.planCode || "Free";
+
+    const activeCount = await TrustedDevice.countDocuments({
+      userId,
+      revokedAt: null,
+    });
+
+    if (activeCount >= maxTrustedDevices) {
+      throw new ApiError(
+        403,
+        `Trusted device limit (${maxTrustedDevices}) reached for your ${planName} plan. Remove an existing trusted device in Security settings or upgrade your plan.`
+      );
+    }
+
+    const upserted = await TrustedDevice.findOneAndUpdate(
+      {
+        userId,
+        fingerprintHash: deviceInfo.fingerprintHash,
+      },
+      {
+        $set: {
+          deviceName: deviceInfo.deviceName,
+          browser: deviceInfo.browser,
+          os: deviceInfo.os,
+          ipAddress: deviceInfo.ipAddress,
+          approximateLocation: deviceInfo.approximateLocation,
+          lastUsedAt: new Date(),
+          revokedAt: null,
+        },
+      },
+      {
+        upsert: true,
+        returnDocument: "after",
+        setDefaultsOnInsert: true,
+      }
+    );
+
+    const activeDevices = await TrustedDevice.find({ userId, revokedAt: null })
+      .sort({ updatedAt: 1, _id: 1 })
+      .select("_id");
+
+    const deviceRank = activeDevices.findIndex(
+      (item) => item._id.toString() === upserted._id.toString()
+    );
+    if (deviceRank === -1 || deviceRank >= maxTrustedDevices) {
+      await TrustedDevice.updateOne(
+        { _id: upserted._id, revokedAt: null },
+        { $set: { revokedAt: new Date() } }
+      );
+      throw new ApiError(
+        403,
+        `Trusted device limit (${maxTrustedDevices}) reached for your ${planName} plan. Remove an existing trusted device in Security settings or upgrade your plan.`
+      );
+    }
+
+    return upserted;
+  });
 }
 
 export async function listTrustedDevices(userId, currentFingerprintHash) {

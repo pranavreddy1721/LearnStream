@@ -185,7 +185,7 @@ async function activateSubscriptionAndInvoice({ tx, user, now = new Date() }) {
         scheduledDowngradePlanCode: null,
       },
     },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: "after" }
   );
 
   let invoice;
@@ -303,7 +303,7 @@ export async function verifyCheckoutPayment(
         paidAt: now,
       },
     },
-    { new: true }
+    { returnDocument: "after" }
   );
 
   if (!claimedTx) {
@@ -492,7 +492,7 @@ export async function recordCheckoutFailure({ userId, razorpayOrderId, status, r
         failureReason: reason || (status === "cancelled" ? "Cancelled by user" : "Payment failed"),
       },
     },
-    { new: true }
+    { returnDocument: "after" }
   );
 
   if (!tx) {

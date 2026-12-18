@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { env } from "../../config/env.js";
 import { User } from "../../models/user.model.js";
 
 const PROFANE_TERMS = [
@@ -38,9 +39,16 @@ export function computeNormalizedContentHash(content) {
   return crypto.createHash("sha256").update(normalized).digest("hex");
 }
 
-export function extractCommentLocation(req) {
-  const city = req.get("x-vercel-ip-city")?.trim();
-  const country = req.get("x-vercel-ip-country")?.trim() || req.get("cf-ipcountry")?.trim();
+export function extractCommentLocation(req, geoProvider = env.geoHeaderProvider) {
+  let city = "";
+  let country = "";
+
+  if (geoProvider === "vercel") {
+    city = req.get("x-vercel-ip-city")?.trim() || "";
+    country = req.get("x-vercel-ip-country")?.trim() || "";
+  } else if (geoProvider === "cloudflare") {
+    country = req.get("cf-ipcountry")?.trim() || "";
+  }
 
   if (city && country && country !== "XX") {
     return `${city}, ${country}`.slice(0, 80);

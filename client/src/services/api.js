@@ -42,7 +42,7 @@ export function setUnauthorizedHandler(handler) {
 export const apiClient = axios.create({
   baseURL: apiBaseUrl,
   withCredentials: true,
-  timeout: 10000,
+  timeout: 20000,
 });
 
 apiClient.interceptors.request.use((config) => {
