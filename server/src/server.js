@@ -12,11 +12,13 @@ let meetingSocketApi;
 async function startServer() {
   const isConnected = await connectDB();
   if (isConnected && env.nodeEnv !== "test") {
-    const planSeed = await seedSubscriptionPlans();
+    const [planSeed, seedResult] = await Promise.all([
+      seedSubscriptionPlans(),
+      seedSampleCourses(),
+    ]);
     if (planSeed.seeded) {
       console.info(`Seeded ${planSeed.createdCount} LearnStream subscription plans`);
     }
-    const seedResult = await seedSampleCourses();
     if (seedResult.seeded) {
       console.info(`Seeded ${seedResult.coursesCount} sample LearnStream courses`);
     }

@@ -1,4 +1,10 @@
 import axios from "axios";
+import {
+  COLD_START_RETRY_DELAY_MS,
+  DEFAULT_API_TIMEOUT_MS,
+  delayWithSignal,
+  isRetryableColdStartError,
+} from "@/utils/requestRetry";
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || "http://localhost:5000/api/v1";
 const DEVICE_ID_STORAGE_KEY = "learnstream_device_id";
@@ -42,7 +48,7 @@ export function setUnauthorizedHandler(handler) {
 export const apiClient = axios.create({
   baseURL: apiBaseUrl,
   withCredentials: true,
-  timeout: 20000,
+  timeout: DEFAULT_API_TIMEOUT_MS,
 });
 
 apiClient.interceptors.request.use((config) => {
@@ -85,6 +91,13 @@ apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config;
+
+    if (isRetryableColdStartError(error)) {
+      originalRequest._coldStartRetry = true;
+      await delayWithSignal(COLD_START_RETRY_DELAY_MS, originalRequest.signal);
+      return apiClient(originalRequest);
+    }
+
     const status = error.response?.status;
     const requestUrl = originalRequest?.url || "";
 
@@ -119,10 +132,18 @@ apiClient.interceptors.response.use(
 );
 
 export async function checkApiHealth(signal) {
-  const response = await apiClient.get("/health", {
-    signal,
-    validateStatus: (status) => status === 200 || status === 503,
-  });
+  const requestHealth = () =>
+    apiClient.get("/health", {
+      signal,
+      validateStatus: (status) => status === 200 || status === 503,
+    });
+
+  let response = await requestHealth();
+  if (response.status === 503 && !response.data?.data?.status) {
+    await delayWithSignal(COLD_START_RETRY_DELAY_MS, signal);
+    response = await requestHealth();
+  }
+
   const payload = response.data;
 
   if (!payload?.data?.status || !payload?.data?.database) {

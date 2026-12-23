@@ -37,7 +37,7 @@ export async function connectDB() {
 
   try {
     const connection = await mongoose.connect(env.mongoUri, {
-      serverSelectionTimeoutMS: 5000,
+      serverSelectionTimeoutMS: env.nodeEnv === "production" ? 15000 : 5000,
       maxPoolSize: 20,
       socketTimeoutMS: 45000,
     });
